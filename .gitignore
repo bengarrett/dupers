@@ -18,8 +18,7 @@
 Tests
 test/tmp/*
 dist/
-dupers
+/dupers
 .task
-.task_test/
 .tmp/
 .mock*/

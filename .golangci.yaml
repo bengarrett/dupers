@@ -19,12 +19,10 @@ linters:
           - cyclop
           - dupl
           - errcheck
-          - exhaustruct_v5
           - funlen
           - gocognit
           - goconst
           - lll
-          - varnamelen
         path: _test\.go
       - linters:
           - goconst
@@ -34,7 +32,5 @@ linters:
       max-complexity: 15
 formatters:
   enable:
-    - gci
-    - gofmt
     - gofumpt
     - goimports

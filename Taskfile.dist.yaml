@@ -6,7 +6,6 @@ version: '3'
 
 vars:
   FILE: ./testdata/files_to_check/qziD6WMRvPyk
-  TEST_DIR: ./.task_test
   TEST_DATA: ./testdata/
   RUNRACE: run -race main.go
 
@@ -40,27 +39,21 @@ tasks:
 
   tests:
     aliases: [t]
-    desc: Setup, run all tests, and then cleanup
+    desc: Run all tests
     cmds:
-      - task test-setup
       - go test ./...
-      - task test-cleanup
 
   testc:
     aliases: [c]
-    desc: Setup, coverage all tests, and then cleanup
+    desc: Run all tests with coverage
     cmds:
-      - task test-setup
       - go test -count=1 -cover ./...
-      - task test-cleanup
 
   testr:
     aliases: [r]
-    desc: Setup, race detect all tests, and then cleanup
+    desc: Run all tests with race detection
     cmds:
-      - task test-setup
       - go test -count=1 -race ./...
-      - task test-cleanup
 
   fuzz:
     aliases: [f]
@@ -98,17 +91,13 @@ tasks:
     aliases: [tf]
     desc: Test duplicate file detection
     cmds:
-      - task test-setup
       - go {{.RUNRACE}} dupe {{.FILE}} {{.TEST_DATA}}
-      - task test-cleanup
 
   test-dupe-dir:
     aliases: [td]
     desc: Test duplicate directory detection
     cmds:
-      - task test-setup
       - go {{.RUNRACE}} dupe {{.TEST_DATA}} {{.TEST_DATA}}
-      - task test-cleanup
 
   # ===== Search Tasks =====
 
@@ -116,20 +105,7 @@ tasks:
     aliases: [ts]
     desc: Test search functionality
     cmds:
-      - task test-setup
       - go {{.RUNRACE}} search "test" {{.TEST_DATA}}
-      - task test-cleanup
-
-  # ===== Setup/Cleanup Tasks =====
-
-  test-setup:
-    cmds:
-      - mkdir -p {{.TEST_DIR}}
-      - cp -r {{.TEST_DATA}}* {{.TEST_DIR}}/
-
-  test-cleanup:
-    cmds:
-      - rm -rf {{.TEST_DIR}}
 
   # ===== Build/Release Tasks =====
 
@@ -151,6 +127,7 @@ tasks:
     desc: Update and apply patches to the app.
     cmds:
       - cmd: go get -u=patch -x
+      - cmd: go mod tidy
       - cmd: go mod verify
 
   pkg-update:
@@ -160,6 +137,7 @@ tasks:
     cmds:
       - cmd: go get -u -x
       - cmd: go get go.uber.org/nilaway/cmd/nilaway@latest
+      - cmd: go mod tidy
       - cmd: go mod verify
 
   # ===== Documentation Tasks =====
