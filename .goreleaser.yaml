@@ -27,15 +27,14 @@ builds:
     ldflags:
       - -s -w -X main.version={{.Version}}
     targets:
-      - darwin_amd64_v1 # apple on intel
-      - darwin_arm64_v8.0 # apple silicon
+      - darwin_arm64_v8.0
       - freebsd_amd64_v1
       - linux_amd64_v1
       - windows_amd64_v1
 archives:
   - id: dupers
     name_template: >-
-      dupers_ {{- if eq .Os "darwin" }} {{- if .Arm64 }}apple_silicon{{ else }}apple_intel_cpu{{ end }} {{- else }}{{ .Os }}{{ end -}}
+      dupers_ {{- if eq .Os "darwin" }}apple_silicon{{- else }}{{ .Os }}{{ end -}}
     files:
       - none*
     formats: ['gz']
@@ -44,8 +43,8 @@ archives:
         formats: ['zip']
 nfpms:
   - id: Linux
-    package_name: "dupers"
-  - file_name_template: "dupers"
+    package_name: 'dupers'
+    file_name_template: 'dupers'
     vendor: Ben Garrett.
     homepage: https://github.com/bengarrett/dupers
     maintainer: Ben Garrett <code.by.ben@gmail.com>
@@ -61,8 +60,8 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
+      - '^docs:'
+      - '^test:'
 upx:
   - enabled: false
 release:

@@ -18,7 +18,7 @@ tasks:
 
   # ===== Development Tasks =====
 
-  benchmark:
+  bench:
     aliases: [bm]
     desc: Benchmark the code
     cmds:
@@ -28,8 +28,6 @@ tasks:
     aliases: [l]
     desc: Format and lint code
     cmds:
-      - cmd: gci write ./..
-        platforms: [linux]
       - go fix ./...
       - gofumpt -w .
       - golangci-lint run
@@ -48,7 +46,7 @@ tasks:
       - go test ./...
       - task test-cleanup
 
-  testscover:
+  testc:
     aliases: [c]
     desc: Setup, coverage all tests, and then cleanup
     cmds:
@@ -56,7 +54,7 @@ tasks:
       - go test -count=1 -cover ./...
       - task test-cleanup
 
-  testsrace:
+  testr:
     aliases: [r]
     desc: Setup, race detect all tests, and then cleanup
     cmds:
@@ -141,7 +139,7 @@ tasks:
     cmds:
       - go build -o dupers .
 
-  build-snapshot:
+  build-snap:
     aliases: [bs]
     desc: Create a release snapshot using GoReleaser
     cmds:
@@ -163,6 +161,7 @@ tasks:
       - cmd: go get -u -x
       - cmd: go get go.uber.org/nilaway/cmd/nilaway@latest
       - cmd: go mod verify
+
   # ===== Documentation Tasks =====
 
   docs:
