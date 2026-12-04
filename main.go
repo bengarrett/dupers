@@ -52,20 +52,20 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 	const format = "database task error: %w"
 	switch selection {
 	case task.Dupe_:
-		db, err := database.OpenWrite()
-		if err != nil {
-			return err
+		db, openErr := database.OpenWrite()
+		if openErr != nil {
+			return openErr
 		}
 		defer func() {
-			if cErr := db.Close(); err != nil {
+			if cErr := db.Close(); cErr != nil {
 				err = errors.Join(err, fmt.Errorf(format, cErr))
 			}
 		}()
 		return task.Dupe(db, c, &f, flag.Args()...)
 	case task.Search_:
-		db, err := database.OpenRead()
-		if err != nil {
-			return err
+		db, openErr := database.OpenRead()
+		if openErr != nil {
+			return openErr
 		}
 		defer func() {
 			if cErr := db.Close(); cErr != nil {
@@ -78,9 +78,9 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 		task.Database_, task.DB_,
 		task.Export_,
 		task.LS_:
-		db, err := database.OpenRead()
-		if err != nil {
-			return err
+		db, openErr := database.OpenRead()
+		if openErr != nil {
+			return openErr
 		}
 		defer func() {
 			if cErr := db.Close(); cErr != nil {
@@ -95,12 +95,12 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 		task.RM_,
 		task.Up_,
 		task.UpPlus_:
-		db, err := database.OpenWrite()
-		if err != nil {
-			return err
+		db, openErr := database.OpenWrite()
+		if openErr != nil {
+			return openErr
 		}
 		defer func() {
-			if cErr := db.Close(); err != nil {
+			if cErr := db.Close(); cErr != nil {
 				err = errors.Join(err, fmt.Errorf(format, cErr))
 			}
 		}()
@@ -153,7 +153,7 @@ func main() {
 		if errors.Is(err, database.ErrZeroByte) {
 			os.Exit(bad)
 		}
-		cfg.Debugger("error details: " + fmt.Sprintf("%+V", err))
+		cfg.Debugger("error details: " + fmt.Sprintf("%+v", err))
 		printer.ErrFatal(err)
 	}
 }
