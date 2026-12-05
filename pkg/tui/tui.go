@@ -1,6 +1,8 @@
-// © Ben Garrett https://github.com/bengarrett/dupers
-
 // Package tui provides an interactive terminal UI for browsing buckets and searching dupers.
+//
+// © Ben Garrett https://github.com/bengarrett/dupers
+//
+//nolint:ireturn
 package tui
 
 import (
@@ -39,6 +41,75 @@ const (
 	tabDupe
 	tabSearch
 	tabStats
+)
+
+func (t tab) String() string {
+	switch t {
+	case tabBuckets:
+		return "F1: Buckets"
+	case tabDupe:
+		return "F2: Dupe"
+	case tabSearch:
+		return "F3: Search"
+	case tabStats:
+		return "F4: Stats"
+	default:
+		return ""
+	}
+}
+
+const (
+	sep     = " • "
+	cursor  = "▸"
+	checked = "●"
+	uncheck = "○"
+
+	actionMS = 100
+
+	backspace = "backspace"
+	ctrlc     = "ctrl+c"
+	down      = "down"
+	enter     = "enter"
+	esc       = "esc"
+	left      = "left"
+	pgdown    = "pgdown"
+	pgup      = "pgup"
+	right     = "right"
+
+	defaultWidth      = 80
+	defaultHeight     = 24
+	minRowWidth       = 20
+	rowMargin         = 4
+	numTabs           = 4
+	listChromeRows    = 16 // rows reserved for tabs, header/search bar, detail bar, divider, and footer
+	minListHeight     = 4
+	fixedFooterLines  = 5
+	searchCharLimit   = 256
+	searchInputWidth  = 50
+	searchPlaceholder = "Type to search filenames or paths..."
+	mimeSniffBytes    = 512
+	minScanDisplay    = 50 * time.Millisecond
+
+	colorAccent    = lipgloss.Color("63")  // purple/indigo accent for title, active tab, and header borders
+	colorHighlight = lipgloss.Color("229") // pale yellow for active tab text and detail bar
+	colorSelected  = lipgloss.Color("86")  // cyan/aqua for selected items and highlights
+	colorTabText   = lipgloss.Color("245") // medium grey for inactive tab labels
+	colorTabBorder = lipgloss.Color("238") // dark grey for inactive tab borders
+	colorSubtle    = lipgloss.Color("241") // muted grey for secondary text and dividers
+	colorInfo      = lipgloss.Color("250") // light grey for descriptions and info text
+	colorBadgeFg   = lipgloss.Color("16")  // near-black text on badge backgrounds
+	colorBadgeBg   = lipgloss.Color("214") // orange background for mode badges
+	colorDBBadgeBg = lipgloss.Color("78")  // green background for database badges
+	colorDir       = lipgloss.Color("75")  // sky blue for directory names
+	colorError     = lipgloss.Color("196") // bright red for errors and warnings
+
+	badgeDatabase    = "DATABASE"
+	badgeBucketItems = "BUCKET ITEMS"
+	badgeSearch      = "SEARCH"
+	badgeStatistics  = "STATISTICS"
+	badgeFilesystem  = "FILESYSTEM"
+	badgeAddBucket   = "ADD BUCKET"
+	badgeMoveBucket  = "MOVE BUCKET"
 )
 
 type bucketInfo struct {
@@ -105,7 +176,8 @@ func makeStyles(mono bool) styles {
 
 	if mono {
 		return styles{
-			title:     lipgloss.NewStyle().Bold(true).Border(lipgloss.NormalBorder(), false, false, true, false).Padding(1, 1, 0, 0),
+			title: lipgloss.NewStyle().Bold(true).Border(
+				lipgloss.NormalBorder(), false, false, true, false).Padding(1, 1, 0, 0),
 			activeTab: lipgloss.NewStyle().Bold(true).Border(activeBorder, true).Padding(0, 1),
 			tab:       lipgloss.NewStyle().Border(inactiveBorder, true).Padding(0, 1),
 			selected:  lipgloss.NewStyle().Bold(true),
@@ -119,34 +191,29 @@ func makeStyles(mono bool) styles {
 		}
 	}
 	return styles{
-		title:     lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("63")).Border(lipgloss.NormalBorder(), false, false, true, false).BorderForeground(lipgloss.Color("63")).Padding(1, 1, 0, 0),
-		activeTab: lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("229")).Border(activeBorder, true).BorderForeground(lipgloss.Color("63")).Padding(0, 1),
-		tab:       lipgloss.NewStyle().Foreground(lipgloss.Color("245")).Border(inactiveBorder, true).BorderForeground(lipgloss.Color("238")).BorderBottomForeground(lipgloss.Color("63")).Padding(0, 1),
-		selected:  lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("86")),
-		subtle:    lipgloss.NewStyle().Foreground(lipgloss.Color("241")),
-		info:      lipgloss.NewStyle().Foreground(lipgloss.Color("250")),
-		detail:    lipgloss.NewStyle().Foreground(lipgloss.Color("229")),
-		badge:     lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("16")).Background(lipgloss.Color("214")).Padding(0, 1),
-		dbBadge:   lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("16")).Background(lipgloss.Color("78")).Padding(0, 1),
-		dir:       lipgloss.NewStyle().Foreground(lipgloss.Color("75")),
-		errStyle:  lipgloss.NewStyle().Foreground(lipgloss.Color("196")),
+		title: lipgloss.NewStyle().Bold(true).Foreground(
+			colorAccent).Border(lipgloss.NormalBorder(), false, false, true, false).BorderForeground(
+			colorAccent).Padding(1, 1, 0, 0),
+		activeTab: lipgloss.NewStyle().Bold(true).Foreground(
+			colorHighlight).Border(activeBorder, true).BorderForeground(
+			colorAccent).Padding(0, 1),
+		tab: lipgloss.NewStyle().Foreground(
+			colorTabText).Border(inactiveBorder, true).BorderForeground(
+			colorTabBorder).BorderBottomForeground(colorAccent).Padding(0, 1),
+		selected: lipgloss.NewStyle().Bold(true).Foreground(colorSelected),
+		subtle:   lipgloss.NewStyle().Foreground(colorSubtle),
+		info:     lipgloss.NewStyle().Foreground(colorInfo),
+		detail:   lipgloss.NewStyle().Foreground(colorHighlight),
+		badge: lipgloss.NewStyle().Bold(true).Foreground(
+			colorBadgeFg).Background(colorBadgeBg).Padding(0, 1),
+		dbBadge: lipgloss.NewStyle().Bold(true).Foreground(
+			colorBadgeFg).Background(colorDBBadgeBg).Padding(0, 1),
+		dir:      lipgloss.NewStyle().Foreground(colorDir),
+		errStyle: lipgloss.NewStyle().Foreground(colorError),
 	}
 }
 
-// Model holds the state for the dupers TUI.
-type Model struct {
-	db      *bolt.DB
-	version string
-	styles  styles
-
-	activeTab tab
-	width     int
-	height    int
-	errMsg    string
-	warnMsg   string
-	statusMsg string
-
-	// Buckets tab state
+type bucketState struct {
 	buckets         []bucketInfo
 	totalItems      int
 	bucketCursor    int
@@ -154,15 +221,6 @@ type Model struct {
 	selectedBuckets map[string]bool
 	confirmDelete   bool
 	confirmClean    bool
-	addingBucket    bool
-	movingBucket    bool
-	confirmMove     bool
-	moveSource      string
-	moveTarget      string
-	moveDir         string
-	moveEntries     []fsEntry
-	moveCursor      int
-	moveOffset      int
 	cleaning        bool
 	backingUp       bool
 	updating        bool
@@ -173,16 +231,30 @@ type Model struct {
 	items           []itemEntry
 	itemCursor      int
 	itemOffset      int
+}
 
-	// Search tab state
+type moveState struct {
+	addingBucket bool
+	movingBucket bool
+	confirmMove  bool
+	moveSource   string
+	moveTarget   string
+	moveDir      string
+	moveEntries  []fsEntry
+	moveCursor   int
+	moveOffset   int
+}
+
+type searchState struct {
 	input        textinput.Model
 	filenameOnly bool
 	exactCase    bool
 	results      []searchResult
 	resultCursor int
 	resultOffset int
+}
 
-	// Dupe tab state
+type dupeState struct {
 	dupeDir           string
 	dupeEntries       []fsEntry
 	dupeBrowseCursor  int
@@ -196,8 +268,9 @@ type Model struct {
 	dupeSelected      map[string]bool
 	dupeViewing       bool
 	confirmDupeDelete bool
+}
 
-	// Async file inspection & progress state
+type inspectState struct {
 	spinner     spinner.Model
 	inspectPath string
 	inspectInfo string
@@ -206,16 +279,38 @@ type Model struct {
 	opProgress  *atomic.Int64
 }
 
-// New initializes a new TUI Model backed by db.
-func New(db *bolt.DB, mono bool) (Model, error) {
+// Model holds the state for the interactive dupers TUI, implementing
+// Bubble Tea's tea.Model interface across the Buckets, Dupe, Search, and Stats tabs.
+type Model struct {
+	bucketState
+	moveState
+	searchState
+	dupeState
+	inspectState
+
+	db        *bolt.DB
+	version   string
+	styles    styles
+	activeTab tab
+	width     int
+	height    int
+	errMsg    string
+	warnMsg   string
+	statusMsg string
+}
+
+// New initializes a TUI Model backed by the given BoltDB database,
+// preloading the bucket list and the current working directory for duplicate scanning.
+// When mono is true, ANSI color styling is disabled in favor of monochrome styles.
+func New(db *bolt.DB, mono bool) (*Model, error) {
 	if db == nil {
-		return Model{}, bberr.ErrDatabaseNotOpen
+		return nil, bberr.ErrDatabaseNotOpen
 	}
 
 	ti := textinput.New()
-	ti.Placeholder = "Type to search filenames or paths..."
-	ti.CharLimit = 256
-	ti.Width = 50
+	ti.Placeholder = searchPlaceholder
+	ti.CharLimit = searchCharLimit
+	ti.Width = searchInputWidth
 
 	sp := spinner.New()
 	sp.Spinner = spinner.Dot
@@ -225,26 +320,29 @@ func New(db *bolt.DB, mono bool) (Model, error) {
 		startDir, _ = os.UserHomeDir()
 	}
 
-	m := Model{
+	//nolint:exhaustruct_v5
+	m := &Model{
 		db:              db,
 		styles:          makeStyles(mono),
 		activeTab:       tabBuckets,
-		width:           80,
-		height:          24,
+		width:           defaultWidth,
+		height:          defaultHeight,
 		selectedBuckets: make(map[string]bool),
+		input:           ti,
 		dupeSelected:    make(map[string]bool),
 		dupeDir:         startDir,
-		input:           ti,
 		spinner:         sp,
 	}
 	if err := m.loadBuckets(); err != nil {
-		return Model{}, err
+		return nil, err
 	}
 	m.loadDupeDir(startDir)
 	return m, nil
 }
 
-// Run launches the interactive TUI.
+// Run creates a Model and starts the interactive full-screen Bubble Tea program
+// using the terminal alternate screen buffer. The version string is displayed in
+// the Stats tab.
 func Run(db *bolt.DB, mono bool, version string) error {
 	m, err := New(db, mono)
 	if err != nil {
@@ -254,6 +352,700 @@ func Run(db *bolt.DB, mono bool, version string) error {
 	p := tea.NewProgram(m, tea.WithAltScreen())
 	_, err = p.Run()
 	return err
+}
+
+// Init implements tea.Model. No startup command is required because initial
+// buckets and directories are loaded synchronously in New.
+func (m *Model) Init() tea.Cmd {
+	return nil
+}
+
+// Update implements tea.Model, handling keyboard input, terminal resize events,
+// spinner ticks, and completion messages from background scans, updates, backups,
+// cleanups, and file inspections.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case dupeScanDoneMsg:
+		return m.handleDupeScanDone(msg)
+	case updateDoneMsg:
+		return m.handleUpdateDone(msg)
+	case backupDoneMsg:
+		return m.handleBackupDone(msg)
+	case cleanDoneMsg:
+		return m.handleCleanDone(msg)
+	case inspectMsg:
+		if msg.path == m.inspectPath {
+			m.inspectInfo = msg.info
+			m.inspecting = false
+		}
+	case spinner.TickMsg:
+		if m.inspecting || m.isBusy() {
+			var cmd tea.Cmd
+			m.spinner, cmd = m.spinner.Update(msg)
+			return m, cmd
+		}
+	case tea.WindowSizeMsg:
+		m.width = msg.Width
+		m.height = msg.Height
+		const inputPad = 12
+		if msg.Width > inputPad {
+			m.input.Width = msg.Width - inputPad
+		}
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+// View implements tea.Model, rendering the tabbed header, status line, active
+// view or busy/overlay screen, and a bottom-pinned footer sized to the terminal.
+func (m *Model) View() string {
+	var b strings.Builder
+	m.renderHeader(&b)
+	m.renderStatusLine(&b)
+	if m.renderBusy(&b) {
+		return b.String()
+	}
+	if m.renderOverlay(&b) {
+		return m.pinFooter(b.String())
+	}
+	switch m.activeTab {
+	case tabBuckets:
+		m.renderBuckets(&b)
+	case tabSearch:
+		m.renderSearch(&b)
+	case tabDupe:
+		m.renderDupe(&b)
+	case tabStats:
+		m.renderStats(&b)
+	}
+	return m.pinFooter(b.String())
+}
+
+func (m *Model) renderTab(t tab) string {
+	if t == m.activeTab {
+		return m.styles.activeTab.Render(t.String())
+	}
+	return m.styles.tab.Render(t.String())
+}
+
+func (m *Model) renderHeader(b *strings.Builder) {
+	summaryText := fmt.Sprintf("  %d buckets, %d indexed files", len(m.buckets), m.totalItems)
+	summaryStyle := m.styles.subtle.Border(
+		lipgloss.NormalBorder(), false, false, true, false).BorderForeground(colorAccent).Padding(1, 0, 0, 0)
+	if len(m.buckets) == 0 && m.totalItems == 0 {
+		summaryStyle = m.styles.errStyle.Border(
+			lipgloss.NormalBorder(), false, false, true, false).BorderForeground(colorAccent).Padding(1, 0, 0, 0)
+	}
+	summary := summaryStyle.Render(summaryText)
+	headerRow := lipgloss.JoinHorizontal(
+		lipgloss.Bottom,
+		m.styles.title.Render("dupers"),
+		m.renderTab(tabBuckets),
+		m.renderTab(tabDupe),
+		m.renderTab(tabSearch),
+		m.renderTab(tabStats),
+		summary,
+	)
+	if rem := m.width - lipgloss.Width(headerRow); rem > 0 {
+		gap := lipgloss.NewStyle().Border(
+			lipgloss.NormalBorder(), false, false, true, false).BorderForeground(
+			colorAccent).Padding(1, 0, 0, 0).Render(strings.Repeat(" ", rem))
+		headerRow = lipgloss.JoinHorizontal(lipgloss.Bottom, headerRow, gap)
+	}
+	b.WriteString(headerRow)
+	b.WriteString("\n")
+}
+
+func (m *Model) renderStatusLine(b *strings.Builder) {
+	switch {
+	case m.errMsg != "":
+		b.WriteString(m.styles.errStyle.Render("Error: " + m.errMsg))
+	case m.warnMsg != "":
+		b.WriteString(m.styles.errStyle.Render(m.warnMsg))
+	case m.statusMsg != "" && strings.Contains(m.statusMsg, "no duplicates found"):
+		b.WriteString(m.styles.subtle.Render(m.statusMsg))
+	case m.statusMsg != "":
+		b.WriteString(m.styles.selected.Render(m.statusMsg))
+	}
+	b.WriteString("\n")
+}
+
+func (m *Model) renderBusy(b *strings.Builder) bool {
+	switch {
+	case m.cleaning:
+		b.WriteString(m.styles.info.Render(m.spinner.View() +
+			" Cleaning database (removing missing buckets and stale entries)..."))
+		b.WriteString("\n")
+		return true
+	case m.backingUp:
+		b.WriteString(m.styles.info.Render(m.spinner.View() + " Backing up database..."))
+		b.WriteString("\n")
+		return true
+	case m.updating:
+		label := " Updating bucket(s)..."
+		if m.updatingArchive {
+			label = " Updating bucket(s) with archive scan..."
+		}
+		b.WriteString(m.styles.info.Render(m.spinner.View() + label + m.progressSuffix()))
+		b.WriteString("\n\n")
+		b.WriteString(m.styles.subtle.Render(joinSep("cancel (esc)", "quit (ctrl+c)")))
+		return true
+	case m.dupeScanning:
+		b.WriteString(m.styles.info.Render(m.spinner.View() + " Scanning for duplicates..." + m.progressSuffix()))
+		b.WriteString("\n\n")
+		b.WriteString(m.styles.subtle.Render(joinSep("cancel (esc)", "quit (ctrl+c)")))
+		return true
+	default:
+		return false
+	}
+}
+
+func (m *Model) renderOverlay(b *strings.Builder) bool {
+	switch {
+	case m.confirmDelete:
+		m.renderConfirmDelete(b)
+	case m.confirmClean:
+		m.renderConfirmClean(b)
+	case m.confirmDupeDelete:
+		m.renderConfirmDupeDelete(b)
+	case m.confirmMove:
+		m.renderConfirmMove(b)
+	case m.movingBucket:
+		m.renderMove(b)
+	case m.addingBucket:
+		m.renderAddBucket(b)
+	default:
+		return false
+	}
+	return true
+}
+
+func (m *Model) isBusy() bool {
+	return m.cleaning || m.backingUp || m.dupeScanning || m.updating
+}
+
+func (m *Model) handleBackupDone(msg backupDoneMsg) (tea.Model, tea.Cmd) {
+	m.backingUp = false
+	if msg.err != nil {
+		m.errMsg = msg.err.Error()
+		return m, nil
+	}
+	size := uint64(max(0, msg.written))
+	m.statusMsg = fmt.Sprintf("Backup saved: %s (%s)", msg.path, humanize.Bytes(size))
+	return m, nil
+}
+
+func (m *Model) handleDupeScanDone(msg dupeScanDoneMsg) (tea.Model, tea.Cmd) {
+	if !m.dupeScanning {
+		return m, nil
+	}
+	m.dupeScanning = false
+	m.dupeCancel = nil
+	if msg.err != nil {
+		if errors.Is(msg.err, context.Canceled) {
+			m.warnMsg = "Scan cancelled."
+			return m, nil
+		}
+		m.errMsg = msg.err.Error()
+		return m, nil
+	}
+	m.warnMsg = ""
+	m.dupeMatches = msg.matches
+	m.dupeScanned = msg.scanned
+	m.dupeCursor = 0
+	m.dupeOffset = 0
+	m.dupeSelected = make(map[string]bool)
+	fileWord := "files"
+	if msg.scanned == 1 {
+		fileWord = "file"
+	}
+	if len(msg.matches) > 0 {
+		dupeWord := "duplicates"
+		if len(msg.matches) == 1 {
+			dupeWord = "duplicate"
+		}
+		m.dupeViewing = true
+		m.statusMsg = fmt.Sprintf("Scanned %d %s: %d %s found.", msg.scanned, fileWord, len(msg.matches), dupeWord)
+	} else {
+		m.dupeViewing = false
+		m.statusMsg = fmt.Sprintf("Scanned %d %s: no duplicates found.", msg.scanned, fileWord)
+	}
+	return m, m.inspectSelected()
+}
+
+func (m *Model) handleUpdateDone(msg updateDoneMsg) (tea.Model, tea.Cmd) {
+	if !m.updating {
+		return m, nil
+	}
+	m.updating = false
+	m.updateCancel = nil
+	switch {
+	case errors.Is(msg.err, context.Canceled):
+		m.warnMsg = "Update cancelled."
+	case msg.err != nil:
+		m.errMsg = msg.err.Error()
+	default:
+		m.warnMsg = ""
+		word := "buckets"
+		if msg.count == 1 {
+			word = "bucket"
+		}
+		suffix := ""
+		if msg.archives {
+			suffix = " (with archives)"
+		}
+		m.statusMsg = fmt.Sprintf("Updated %d %s%s.", msg.count, word, suffix)
+	}
+	m.selectedBuckets = make(map[string]bool)
+	if err := m.loadBuckets(); err != nil {
+		m.errMsg = err.Error()
+	}
+	return m, nil
+}
+
+func (m *Model) handleCleanDone(msg cleanDoneMsg) (tea.Model, tea.Cmd) {
+	m.cleaning = false
+	if msg.err != nil {
+		m.errMsg = msg.err.Error()
+	} else {
+		m.statusMsg = "Database cleaned."
+	}
+	m.selectedBuckets = make(map[string]bool)
+	if err := m.loadBuckets(); err != nil {
+		m.errMsg = err.Error()
+	}
+	if m.bucketCursor >= len(m.buckets) {
+		m.bucketCursor = max(0, len(m.buckets)-1)
+	}
+	if m.bucketOffset > m.bucketCursor {
+		m.bucketOffset = m.bucketCursor
+	}
+	return m, nil
+}
+
+func (m *Model) handleBusyKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case ctrlc:
+		if m.dupeCancel != nil {
+			m.dupeCancel()
+		}
+		if m.updateCancel != nil {
+			m.updateCancel()
+		}
+		return m, tea.Quit
+	case esc:
+		if m.dupeScanning && m.dupeCancel != nil {
+			m.dupeCancel()
+			m.dupeCancel = nil
+			m.dupeScanning = false
+			m.statusMsg = ""
+			m.warnMsg = "Scan cancelled."
+		} else if m.updating && m.updateCancel != nil {
+			m.updateCancel()
+			m.updateCancel = nil
+			m.updating = false
+			_ = m.loadBuckets()
+			m.statusMsg = ""
+			m.warnMsg = "Update cancelled."
+		}
+	}
+	return m, nil
+}
+
+func (m *Model) switchTab(target tab) (tea.Model, tea.Cmd) {
+	m.activeTab = target
+	if target == tabSearch {
+		m.input.Focus()
+		return m, tea.Batch(textinput.Blink, m.inspectSelected())
+	}
+	m.input.Blur()
+	return m, m.inspectSelected()
+}
+
+func (m *Model) handleOverlayKey(msg tea.KeyMsg) (tea.Model, tea.Cmd, bool) {
+	switch {
+	case m.confirmDelete:
+		um, cmd := m.updateConfirmDelete(msg)
+		return um, cmd, true
+	case m.confirmClean:
+		um, cmd := m.updateConfirmClean(msg)
+		return um, cmd, true
+	case m.confirmDupeDelete:
+		um, cmd := m.updateConfirmDupeDelete(msg)
+		return um, cmd, true
+	case m.confirmMove:
+		um, cmd := m.updateConfirmMove(msg)
+		return um, cmd, true
+	case m.movingBucket:
+		um, cmd := m.updateMove(msg)
+		return um, cmd, true
+	case m.addingBucket:
+		um, cmd := m.updateAddBucket(msg)
+		return um, cmd, true
+	default:
+		return m, nil, false
+	}
+}
+
+func (m *Model) handleGlobalKey(key string) (tea.Model, tea.Cmd, bool) {
+	switch key {
+	case ctrlc:
+		return m, tea.Quit, true
+	case "f1":
+		um, cmd := m.switchTab(tabBuckets)
+		return um, cmd, true
+	case "f2":
+		um, cmd := m.switchTab(tabDupe)
+		return um, cmd, true
+	case "f3":
+		um, cmd := m.switchTab(tabSearch)
+		return um, cmd, true
+	case "f4":
+		um, cmd := m.switchTab(tabStats)
+		return um, cmd, true
+	case "tab":
+		um, cmd := m.switchTab((m.activeTab + 1) % numTabs)
+		return um, cmd, true
+	case "shift+tab":
+		um, cmd := m.switchTab((m.activeTab + numTabs - 1) % numTabs)
+		return um, cmd, true
+	default:
+		return m, nil, false
+	}
+}
+
+func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.isBusy() {
+		return m.handleBusyKey(msg)
+	}
+	if um, cmd, ok := m.handleOverlayKey(msg); ok {
+		return um, cmd
+	}
+	if um, cmd, ok := m.handleGlobalKey(msg.String()); ok {
+		return um, cmd
+	}
+
+	var updated tea.Model
+	var cmd tea.Cmd
+	switch m.activeTab {
+	case tabBuckets:
+		updated, cmd = m.updateBuckets(msg)
+	case tabSearch:
+		updated, cmd = m.updateSearch(msg)
+	case tabDupe:
+		updated, cmd = m.updateDupe(msg)
+	case tabStats:
+		if msg.String() == "q" {
+			return m, tea.Quit
+		}
+		return m, nil
+	}
+	if um, ok := updated.(*Model); ok {
+		if ic := um.inspectSelected(); ic != nil {
+			return um, tea.Batch(cmd, ic)
+		}
+		return um, cmd
+	}
+	return updated, cmd
+}
+
+func (m *Model) selectedPath() string {
+	if m.confirmDelete || m.confirmClean || m.confirmDupeDelete {
+		return ""
+	}
+	if m.activeTab == tabBuckets && m.viewingItems && len(m.items) > 0 {
+		return m.items[m.itemCursor].path
+	}
+	if m.activeTab == tabSearch && len(m.results) > 0 {
+		return m.results[m.resultCursor].path
+	}
+	if m.activeTab == tabDupe {
+		if m.dupeViewing && len(m.dupeMatches) > 0 {
+			return m.dupeMatches[m.dupeCursor].source
+		}
+		if !m.dupeViewing && len(m.dupeEntries) > 0 && !m.dupeEntries[m.dupeBrowseCursor].isDir {
+			return filepath.Join(m.dupeDir, m.dupeEntries[m.dupeBrowseCursor].name)
+		}
+	}
+	return ""
+}
+
+func (m *Model) inspectSelected() tea.Cmd {
+	p := m.selectedPath()
+	if p == "" {
+		m.inspectPath = ""
+		m.inspectInfo = ""
+		m.inspecting = false
+		return nil
+	}
+	if p == m.inspectPath {
+		return nil
+	}
+	m.inspectPath = p
+	m.inspectInfo = ""
+	m.inspecting = true
+	return tea.Batch(m.spinner.Tick, func() tea.Msg {
+		return inspectMsg{path: p, info: statSummary(p)}
+	})
+}
+
+func (m *Model) diskLine() string {
+	if m.inspecting {
+		return "Disk: " + m.spinner.View() + " inspecting..."
+	}
+	if m.inspectInfo != "" {
+		return "Disk: " + m.inspectInfo
+	}
+	return "Disk: -"
+}
+
+func (m *Model) updateBuckets(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if m.viewingItems {
+		return m.updateBucketItems(key)
+	}
+	if scrollList(key, &m.bucketCursor, &m.bucketOffset, len(m.buckets), m.listHeight()) {
+		return m, nil
+	}
+	return m.handleBucketKey(key)
+}
+
+func (m *Model) updateBucketItems(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case esc, "backspace", "left", "h":
+		m.viewingItems = false
+	default:
+		scrollList(key, &m.itemCursor, &m.itemOffset, len(m.items), m.listHeight())
+	}
+	return m, nil
+}
+
+func (m *Model) handleBucketKey(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case "q":
+		return m, tea.Quit
+	case esc:
+		if len(m.selectedBuckets) > 0 {
+			m.selectedBuckets = make(map[string]bool)
+			m.statusMsg = ""
+		}
+		return m, nil
+	case "b":
+		return m, m.startBackup()
+	case "a":
+		m.startAddBucket()
+		return m, nil
+	}
+	if len(m.buckets) == 0 {
+		return m, nil
+	}
+	return m.handleBucketAction(key)
+}
+
+func (m *Model) handleBucketAction(key string) (tea.Model, tea.Cmd) {
+	switch key {
+	case " ":
+		m.toggleBucket()
+	case "d", "delete":
+		m.confirmDelete = true
+		m.errMsg = ""
+		m.statusMsg = ""
+	case "c":
+		m.confirmClean = true
+		m.errMsg = ""
+		m.statusMsg = ""
+	case "m":
+		m.startMoveBucket(m.buckets[m.bucketCursor].name)
+	case "u", "U":
+		return m, m.startBucketUpdate(key == "U")
+	case enter, "right", "l":
+		m.openSelectedBuckets()
+	}
+	return m, nil
+}
+
+func (m *Model) toggleBucket() {
+	if len(m.buckets) == 0 {
+		return
+	}
+	name := m.buckets[m.bucketCursor].name
+	if m.selectedBuckets[name] {
+		delete(m.selectedBuckets, name)
+	} else {
+		m.selectedBuckets[name] = true
+	}
+	m.statusMsg = ""
+}
+
+func (m *Model) openSelectedBuckets() {
+	if len(m.buckets) == 0 {
+		return
+	}
+	pending := m.targetBuckets()
+	names := make([]string, 0, len(pending))
+	for _, bk := range pending {
+		names = append(names, bk.name)
+	}
+	m.loadItems(names...)
+}
+
+func (m *Model) startBackup() tea.Cmd {
+	m.backingUp = true
+	m.errMsg = ""
+	m.statusMsg = ""
+	return tea.Batch(m.spinner.Tick, func() tea.Msg {
+		dest, written, err := database.Backup()
+		return backupDoneMsg{path: dest, written: written, err: err}
+	})
+}
+
+func (m *Model) startBucketUpdate(archives bool) tea.Cmd {
+	pending := m.targetBuckets()
+	ctx, cancel := context.WithCancel(context.Background())
+	m.updateCancel = cancel
+	m.updating = true
+	m.updatingArchive = archives
+	m.opStart = time.Now()
+	m.opProgress = new(atomic.Int64)
+	m.errMsg = ""
+	m.statusMsg = ""
+	db := m.db
+	progress := m.opProgress
+	return tea.Batch(m.spinner.Tick, func() tea.Msg {
+		defer cancel()
+		return runBucketUpdates(ctx, db, pending, archives, progress)
+	})
+}
+
+func runBucketUpdates(
+	ctx context.Context, db *bolt.DB, pending []bucketInfo, archives bool, progress *atomic.Int64,
+) updateDoneMsg {
+	cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
+	updated := 0
+	for _, bk := range pending {
+		if ctx.Err() != nil {
+			return updateDoneMsg{count: updated, archives: archives, err: ctx.Err()}
+		}
+		var err error
+		if archives {
+			err = cfg.WalkArchiver(db, dupe.Bucket(bk.name))
+		} else {
+			err = cfg.WalkDir(db, dupe.Bucket(bk.name))
+		}
+		if err != nil {
+			return updateDoneMsg{count: updated, archives: archives, err: err}
+		}
+		updated++
+	}
+	return updateDoneMsg{count: updated, archives: archives, err: nil}
+}
+
+func (m *Model) targetBuckets() []bucketInfo {
+	if len(m.selectedBuckets) == 0 {
+		if len(m.buckets) == 0 {
+			return nil
+		}
+		return []bucketInfo{m.buckets[m.bucketCursor]}
+	}
+	pending := make([]bucketInfo, 0, len(m.selectedBuckets))
+	for _, bk := range m.buckets {
+		if m.selectedBuckets[bk.name] {
+			pending = append(pending, bk)
+		}
+	}
+	return pending
+}
+
+func (m *Model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case ctrlc:
+		return m, tea.Quit
+	case "n", "N", esc, enter:
+		m.confirmDelete = false
+		return m, nil
+	case "y", "Y":
+		pending := m.targetBuckets()
+		removed := 0
+		for _, bk := range pending {
+			if err := database.Remove(m.db, bk.name); err != nil {
+				m.errMsg = err.Error()
+				break
+			}
+			delete(m.selectedBuckets, bk.name)
+			removed++
+		}
+		m.confirmDelete = false
+		if err := m.loadBuckets(); err != nil {
+			m.errMsg = err.Error()
+		}
+		if m.bucketCursor >= len(m.buckets) {
+			m.bucketCursor = max(0, len(m.buckets)-1)
+		}
+		if m.bucketOffset > m.bucketCursor {
+			m.bucketOffset = m.bucketCursor
+		}
+		if removed == 1 {
+			m.statusMsg = "Removed 1 bucket from the database."
+		} else if removed > 1 {
+			m.statusMsg = fmt.Sprintf("Removed %d buckets from the database.", removed)
+		}
+		return m, nil
+	}
+	return m, nil
+}
+
+func (m *Model) updateConfirmClean(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case ctrlc:
+		return m, tea.Quit
+	case "n", "N", esc, enter:
+		m.confirmClean = false
+		return m, nil
+	case "y", "Y":
+		m.confirmClean = false
+		m.cleaning = true
+		m.errMsg = ""
+		m.statusMsg = ""
+		db := m.db
+		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
+			return cleanDoneMsg{err: database.Clean(db, true, false)}
+		})
+	}
+	return m, nil
+}
+
+func (m *Model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	switch key {
+	case esc:
+		if m.input.Value() != "" {
+			m.input.SetValue("")
+			m.runSearch()
+		}
+		return m, nil
+	case "ctrl+n":
+		m.filenameOnly = !m.filenameOnly
+		m.runSearch()
+		return m, nil
+	case "ctrl+e":
+		m.exactCase = !m.exactCase
+		m.runSearch()
+		return m, nil
+	case "up", "down", "pgup", "pgdown":
+		scrollList(key, &m.resultCursor, &m.resultOffset, len(m.results), m.listHeight())
+		return m, nil
+	}
+
+	prev := m.input.Value()
+	var cmd tea.Cmd
+	m.input, cmd = m.input.Update(msg)
+	if m.input.Value() != prev {
+		m.runSearch()
+	}
+	return m, cmd
 }
 
 func (m *Model) loadBuckets() error {
@@ -330,7 +1122,7 @@ func (m *Model) runSearch() {
 		matches, err = database.CompareNoCase(m.db, term)
 	}
 	if err != nil {
-		if err == database.ErrEmpty {
+		if errors.Is(err, database.ErrEmpty) {
 			return
 		}
 		m.errMsg = err.Error()
@@ -349,594 +1141,6 @@ func (m *Model) runSearch() {
 	m.results = res
 }
 
-// Init implements tea.Model.
-func (m Model) Init() tea.Cmd {
-	return nil
-}
-
-// Update implements tea.Model.
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case dupeScanDoneMsg:
-		if !m.dupeScanning {
-			return m, nil
-		}
-		m.dupeScanning = false
-		m.dupeCancel = nil
-		if msg.err != nil {
-			if errors.Is(msg.err, context.Canceled) {
-				m.warnMsg = "Scan cancelled."
-				return m, nil
-			}
-			m.errMsg = msg.err.Error()
-			return m, nil
-		}
-		m.warnMsg = ""
-		m.dupeMatches = msg.matches
-		m.dupeScanned = msg.scanned
-		m.dupeCursor = 0
-		m.dupeOffset = 0
-		m.dupeSelected = make(map[string]bool)
-		fileWord := "files"
-		if msg.scanned == 1 {
-			fileWord = "file"
-		}
-		if len(msg.matches) > 0 {
-			dupeWord := "duplicates"
-			if len(msg.matches) == 1 {
-				dupeWord = "duplicate"
-			}
-			m.dupeViewing = true
-			m.statusMsg = fmt.Sprintf("Scanned %d %s: %d %s found.", msg.scanned, fileWord, len(msg.matches), dupeWord)
-		} else {
-			m.dupeViewing = false
-			m.statusMsg = fmt.Sprintf("Scanned %d %s: no duplicates found.", msg.scanned, fileWord)
-		}
-		return m, m.triggerInspect()
-
-	case updateDoneMsg:
-		if !m.updating {
-			return m, nil
-		}
-		m.updating = false
-		m.updateCancel = nil
-		if msg.err != nil {
-			if errors.Is(msg.err, context.Canceled) {
-				m.warnMsg = "Update cancelled."
-			} else {
-				m.errMsg = msg.err.Error()
-			}
-		} else {
-			m.warnMsg = ""
-			word := "buckets"
-			if msg.count == 1 {
-				word = "bucket"
-			}
-			suffix := ""
-			if msg.archives {
-				suffix = " (with archives)"
-			}
-			m.statusMsg = fmt.Sprintf("Updated %d %s%s.", msg.count, word, suffix)
-		}
-		m.selectedBuckets = make(map[string]bool)
-		if err := m.loadBuckets(); err != nil {
-			m.errMsg = err.Error()
-		}
-		return m, nil
-
-	case backupDoneMsg:
-		m.backingUp = false
-		if msg.err != nil {
-			m.errMsg = msg.err.Error()
-		} else {
-			size := uint64(max(0, msg.written))
-			m.statusMsg = fmt.Sprintf("Backup saved: %s (%s)", msg.path, humanize.Bytes(size))
-		}
-		return m, nil
-
-	case cleanDoneMsg:
-		m.cleaning = false
-		if msg.err != nil {
-			m.errMsg = msg.err.Error()
-		} else {
-			m.statusMsg = "Database cleaned."
-		}
-		m.selectedBuckets = make(map[string]bool)
-		if err := m.loadBuckets(); err != nil {
-			m.errMsg = err.Error()
-		}
-		if m.bucketCursor >= len(m.buckets) {
-			m.bucketCursor = max(0, len(m.buckets)-1)
-		}
-		if m.bucketOffset > m.bucketCursor {
-			m.bucketOffset = m.bucketCursor
-		}
-		return m, nil
-
-	case inspectMsg:
-		if msg.path == m.inspectPath {
-			m.inspectInfo = msg.info
-			m.inspecting = false
-		}
-		return m, nil
-
-	case spinner.TickMsg:
-		if !m.inspecting && !m.cleaning && !m.backingUp && !m.dupeScanning && !m.updating {
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
-
-	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		if msg.Width > 12 {
-			m.input.Width = msg.Width - 12
-		}
-		return m, nil
-
-	case tea.KeyMsg:
-		if m.cleaning || m.backingUp || m.dupeScanning || m.updating {
-			switch msg.String() {
-			case "ctrl+c":
-				if m.dupeCancel != nil {
-					m.dupeCancel()
-				}
-				if m.updateCancel != nil {
-					m.updateCancel()
-				}
-				return m, tea.Quit
-			case "esc":
-				if m.dupeScanning && m.dupeCancel != nil {
-					m.dupeCancel()
-					m.dupeCancel = nil
-					m.dupeScanning = false
-					m.statusMsg = ""
-					m.warnMsg = "Scan cancelled."
-				} else if m.updating && m.updateCancel != nil {
-					m.updateCancel()
-					m.updateCancel = nil
-					m.updating = false
-					_ = m.loadBuckets()
-					m.statusMsg = ""
-					m.warnMsg = "Update cancelled."
-				}
-			}
-			return m, nil
-		}
-		if m.confirmDelete {
-			return m.updateConfirmDelete(msg)
-		}
-		if m.confirmClean {
-			return m.updateConfirmClean(msg)
-		}
-		if m.confirmDupeDelete {
-			return m.updateConfirmDupeDelete(msg)
-		}
-		if m.confirmMove {
-			return m.updateConfirmMove(msg)
-		}
-		if m.movingBucket {
-			return m.updateMove(msg)
-		}
-		if m.addingBucket {
-			return m.updateAddBucket(msg)
-		}
-		switch msg.String() {
-		case "ctrl+c":
-			return m, tea.Quit
-		case "f1":
-			m.activeTab = tabBuckets
-			m.input.Blur()
-			return m, m.triggerInspect()
-		case "f2":
-			m.activeTab = tabDupe
-			m.input.Blur()
-			return m, m.triggerInspect()
-		case "f3":
-			m.activeTab = tabSearch
-			m.input.Focus()
-			return m, tea.Batch(textinput.Blink, m.triggerInspect())
-		case "f4":
-			m.activeTab = tabStats
-			m.input.Blur()
-			return m, m.triggerInspect()
-		case "shift+tab":
-			switch m.activeTab {
-			case tabBuckets:
-				m.activeTab = tabStats
-				m.input.Blur()
-				return m, m.triggerInspect()
-			case tabDupe:
-				m.activeTab = tabBuckets
-				m.input.Blur()
-				return m, m.triggerInspect()
-			case tabSearch:
-				m.activeTab = tabDupe
-				m.input.Blur()
-				return m, m.triggerInspect()
-			default:
-				m.activeTab = tabSearch
-				m.input.Focus()
-				return m, tea.Batch(textinput.Blink, m.triggerInspect())
-			}
-		case "tab":
-			switch m.activeTab {
-			case tabBuckets:
-				m.activeTab = tabDupe
-				m.input.Blur()
-				return m, m.triggerInspect()
-			case tabDupe:
-				m.activeTab = tabSearch
-				m.input.Focus()
-				return m, tea.Batch(textinput.Blink, m.triggerInspect())
-			case tabSearch:
-				m.activeTab = tabStats
-				m.input.Blur()
-				return m, m.triggerInspect()
-			default:
-				m.activeTab = tabBuckets
-				m.input.Blur()
-				return m, m.triggerInspect()
-			}
-		}
-
-		var updated tea.Model
-		var cmd tea.Cmd
-		switch m.activeTab {
-		case tabBuckets:
-			updated, cmd = m.updateBuckets(msg)
-		case tabSearch:
-			updated, cmd = m.updateSearch(msg)
-		case tabDupe:
-			updated, cmd = m.updateDupe(msg)
-		case tabStats:
-			if msg.String() == "q" {
-				return m, tea.Quit
-			}
-			return m, nil
-		}
-		um := updated.(Model)
-		if ic := um.triggerInspect(); ic != nil {
-			return um, tea.Batch(cmd, ic)
-		}
-		return um, cmd
-	}
-	return m, nil
-}
-
-func (m Model) currentSelectedPath() string {
-	if m.confirmDelete || m.confirmClean || m.confirmDupeDelete {
-		return ""
-	}
-	if m.activeTab == tabBuckets && m.viewingItems && len(m.items) > 0 {
-		return m.items[m.itemCursor].path
-	}
-	if m.activeTab == tabSearch && len(m.results) > 0 {
-		return m.results[m.resultCursor].path
-	}
-	if m.activeTab == tabDupe {
-		if m.dupeViewing && len(m.dupeMatches) > 0 {
-			return m.dupeMatches[m.dupeCursor].source
-		}
-		if !m.dupeViewing && len(m.dupeEntries) > 0 && !m.dupeEntries[m.dupeBrowseCursor].isDir {
-			return filepath.Join(m.dupeDir, m.dupeEntries[m.dupeBrowseCursor].name)
-		}
-	}
-	return ""
-}
-
-func (m *Model) triggerInspect() tea.Cmd {
-	p := m.currentSelectedPath()
-	if p == "" {
-		m.inspectPath = ""
-		m.inspectInfo = ""
-		m.inspecting = false
-		return nil
-	}
-	if p == m.inspectPath {
-		return nil
-	}
-	m.inspectPath = p
-	m.inspectInfo = ""
-	m.inspecting = true
-	return tea.Batch(m.spinner.Tick, func() tea.Msg {
-		return inspectMsg{path: p, info: statSummary(p)}
-	})
-}
-
-func (m Model) diskLine() string {
-	if m.inspecting {
-		return "Disk: " + m.spinner.View() + " inspecting..."
-	}
-	if m.inspectInfo != "" {
-		return "Disk: " + m.inspectInfo
-	}
-	return "Disk: -"
-}
-
-func (m Model) updateBuckets(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.viewingItems {
-		switch msg.String() {
-		case "q":
-			return m, tea.Quit
-		case "esc", "backspace", "left", "h":
-			m.viewingItems = false
-		case "up", "k":
-			if m.itemCursor > 0 {
-				m.itemCursor--
-				if m.itemCursor < m.itemOffset {
-					m.itemOffset = m.itemCursor
-				}
-			}
-		case "down", "j":
-			if m.itemCursor < len(m.items)-1 {
-				m.itemCursor++
-				if m.itemCursor >= m.itemOffset+m.listHeight() {
-					m.itemOffset = m.itemCursor - m.listHeight() + 1
-				}
-			}
-		case "pgup":
-			m.itemCursor = max(0, m.itemCursor-m.listHeight())
-			m.itemOffset = min(m.itemOffset, m.itemCursor)
-		case "pgdown":
-			if len(m.items) > 0 {
-				m.itemCursor = min(len(m.items)-1, m.itemCursor+m.listHeight())
-				if m.itemCursor >= m.itemOffset+m.listHeight() {
-					m.itemOffset = m.itemCursor - m.listHeight() + 1
-				}
-			}
-		}
-		return m, nil
-	}
-
-	switch msg.String() {
-	case "q":
-		return m, tea.Quit
-	case "esc":
-		if len(m.selectedBuckets) > 0 {
-			m.selectedBuckets = make(map[string]bool)
-			m.statusMsg = ""
-		}
-	case " ":
-		if len(m.buckets) > 0 {
-			name := m.buckets[m.bucketCursor].name
-			if m.selectedBuckets[name] {
-				delete(m.selectedBuckets, name)
-			} else {
-				m.selectedBuckets[name] = true
-			}
-			m.statusMsg = ""
-		}
-	case "d", "delete":
-		if len(m.buckets) > 0 {
-			m.confirmDelete = true
-			m.errMsg = ""
-			m.statusMsg = ""
-		}
-	case "c":
-		if len(m.buckets) > 0 {
-			m.confirmClean = true
-			m.errMsg = ""
-			m.statusMsg = ""
-		}
-	case "b":
-		m.backingUp = true
-		m.errMsg = ""
-		m.statusMsg = ""
-		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-			dest, written, err := database.Backup()
-			return backupDoneMsg{path: dest, written: written, err: err}
-		})
-	case "a":
-		m.startAddBucket()
-	case "m":
-		if len(m.buckets) > 0 {
-			m.startMoveBucket(m.buckets[m.bucketCursor].name)
-		}
-	case "u", "U":
-		if len(m.buckets) > 0 {
-			archives := msg.String() == "U"
-			pending := m.pendingDeleteBuckets()
-			ctx, cancel := context.WithCancel(context.Background())
-			m.updateCancel = cancel
-			m.updating = true
-			m.updatingArchive = archives
-			m.opStart = time.Now()
-			m.opProgress = new(atomic.Int64)
-			m.errMsg = ""
-			m.statusMsg = ""
-			db := m.db
-			progress := m.opProgress
-			return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-				defer cancel()
-				cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
-				updated := 0
-				for _, bk := range pending {
-					if ctx.Err() != nil {
-						return updateDoneMsg{count: updated, archives: archives, err: ctx.Err()}
-					}
-					var err error
-					if archives {
-						err = cfg.WalkArchiver(db, dupe.Bucket(bk.name))
-					} else {
-						err = cfg.WalkDir(db, dupe.Bucket(bk.name))
-					}
-					if err != nil {
-						return updateDoneMsg{count: updated, archives: archives, err: err}
-					}
-					updated++
-				}
-				return updateDoneMsg{count: updated, archives: archives}
-			})
-		}
-	case "up", "k":
-		if m.bucketCursor > 0 {
-			m.bucketCursor--
-			if m.bucketCursor < m.bucketOffset {
-				m.bucketOffset = m.bucketCursor
-			}
-		}
-	case "down", "j":
-		if m.bucketCursor < len(m.buckets)-1 {
-			m.bucketCursor++
-			if m.bucketCursor >= m.bucketOffset+m.listHeight() {
-				m.bucketOffset = m.bucketCursor - m.listHeight() + 1
-			}
-		}
-	case "pgup":
-		m.bucketCursor = max(0, m.bucketCursor-m.listHeight())
-		m.bucketOffset = min(m.bucketOffset, m.bucketCursor)
-	case "pgdown":
-		if len(m.buckets) > 0 {
-			m.bucketCursor = min(len(m.buckets)-1, m.bucketCursor+m.listHeight())
-			if m.bucketCursor >= m.bucketOffset+m.listHeight() {
-				m.bucketOffset = m.bucketCursor - m.listHeight() + 1
-			}
-		}
-	case "enter", "right", "l":
-		if len(m.buckets) > 0 {
-			pending := m.pendingDeleteBuckets()
-			names := make([]string, 0, len(pending))
-			for _, bk := range pending {
-				names = append(names, bk.name)
-			}
-			m.loadItems(names...)
-		}
-	}
-	return m, nil
-}
-
-func (m Model) pendingDeleteBuckets() []bucketInfo {
-	if len(m.selectedBuckets) == 0 {
-		if len(m.buckets) == 0 {
-			return nil
-		}
-		return []bucketInfo{m.buckets[m.bucketCursor]}
-	}
-	pending := make([]bucketInfo, 0, len(m.selectedBuckets))
-	for _, bk := range m.buckets {
-		if m.selectedBuckets[bk.name] {
-			pending = append(pending, bk)
-		}
-	}
-	return pending
-}
-
-func (m Model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "n", "N", "esc", "enter":
-		m.confirmDelete = false
-		return m, nil
-	case "y", "Y":
-		pending := m.pendingDeleteBuckets()
-		removed := 0
-		for _, bk := range pending {
-			if err := database.Remove(m.db, bk.name); err != nil {
-				m.errMsg = err.Error()
-				break
-			}
-			delete(m.selectedBuckets, bk.name)
-			removed++
-		}
-		m.confirmDelete = false
-		if err := m.loadBuckets(); err != nil {
-			m.errMsg = err.Error()
-		}
-		if m.bucketCursor >= len(m.buckets) {
-			m.bucketCursor = max(0, len(m.buckets)-1)
-		}
-		if m.bucketOffset > m.bucketCursor {
-			m.bucketOffset = m.bucketCursor
-		}
-		if removed == 1 {
-			m.statusMsg = "Removed 1 bucket from the database."
-		} else if removed > 1 {
-			m.statusMsg = fmt.Sprintf("Removed %d buckets from the database.", removed)
-		}
-		return m, nil
-	}
-	return m, nil
-}
-
-func (m Model) updateConfirmClean(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c":
-		return m, tea.Quit
-	case "n", "N", "esc", "enter":
-		m.confirmClean = false
-		return m, nil
-	case "y", "Y":
-		m.confirmClean = false
-		m.cleaning = true
-		m.errMsg = ""
-		m.statusMsg = ""
-		db := m.db
-		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-			return cleanDoneMsg{err: database.Clean(db, true, false)}
-		})
-	}
-	return m, nil
-}
-
-func (m Model) updateSearch(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
-		if m.input.Value() != "" {
-			m.input.SetValue("")
-			m.runSearch()
-		}
-		return m, nil
-	case "ctrl+n":
-		m.filenameOnly = !m.filenameOnly
-		m.runSearch()
-		return m, nil
-	case "ctrl+e":
-		m.exactCase = !m.exactCase
-		m.runSearch()
-		return m, nil
-	case "up":
-		if m.resultCursor > 0 {
-			m.resultCursor--
-			if m.resultCursor < m.resultOffset {
-				m.resultOffset = m.resultCursor
-			}
-		}
-		return m, nil
-	case "down":
-		if m.resultCursor < len(m.results)-1 {
-			m.resultCursor++
-			if m.resultCursor >= m.resultOffset+m.listHeight() {
-				m.resultOffset = m.resultCursor - m.listHeight() + 1
-			}
-		}
-		return m, nil
-	case "pgup":
-		m.resultCursor = max(0, m.resultCursor-m.listHeight())
-		m.resultOffset = min(m.resultOffset, m.resultCursor)
-		return m, nil
-	case "pgdown":
-		if len(m.results) > 0 {
-			m.resultCursor = min(len(m.results)-1, m.resultCursor+m.listHeight())
-			if m.resultCursor >= m.resultOffset+m.listHeight() {
-				m.resultOffset = m.resultCursor - m.listHeight() + 1
-			}
-		}
-		return m, nil
-	}
-
-	prev := m.input.Value()
-	var cmd tea.Cmd
-	m.input, cmd = m.input.Update(msg)
-	if m.input.Value() != prev {
-		m.runSearch()
-	}
-	return m, cmd
-}
-
 func detectMIME(path string) string {
 	f, err := os.Open(path) //nolint:gosec
 	if err != nil {
@@ -944,9 +1148,9 @@ func detectMIME(path string) string {
 	}
 	defer func() { _ = f.Close() }()
 
-	buf := make([]byte, 512)
+	buf := make([]byte, mimeSniffBytes)
 	n, err := f.Read(buf)
-	if err != nil && err != io.EOF {
+	if err != nil && !errors.Is(err, io.EOF) {
 		return ""
 	}
 	if n == 0 {
@@ -1002,13 +1206,8 @@ func statSummary(path string) string {
 	return summary
 }
 
-func (m Model) listHeight() int {
-	// Reserve rows for bordered tabs, description/search bar, detail bar, divider, and footer
-	h := m.height - 16
-	if h < 4 {
-		return 4
-	}
-	return h
+func (m *Model) listHeight() int {
+	return max(minListHeight, m.height-listChromeRows)
 }
 
 func truncate(s string, maxWidth int) string {
@@ -1019,7 +1218,7 @@ func truncate(s string, maxWidth int) string {
 	return "…" + string(r[len(r)-(maxWidth-1):])
 }
 
-func (m Model) progressSuffix() string {
+func (m *Model) progressSuffix() string {
 	var count int64
 	if m.opProgress != nil {
 		count = m.opProgress.Load()
@@ -1028,11 +1227,11 @@ func (m Model) progressSuffix() string {
 	if count == 1 {
 		word = "file"
 	}
-	elapsed := time.Since(m.opStart).Truncate(100 * time.Millisecond)
+	elapsed := time.Since(m.opStart).Truncate(actionMS * time.Millisecond)
 	return fmt.Sprintf(" %d %s scanned (%s)", count, word, elapsed)
 }
 
-func (m Model) pinFooter(s string) string {
+func (m *Model) pinFooter(s string) string {
 	if m.height <= 0 {
 		return s
 	}
@@ -1044,8 +1243,7 @@ func (m Model) pinFooter(s string) string {
 	top := s[:idx]
 	bottom := s[idx+1:]
 
-	// Keep the divider at a fixed row (5 lines from bottom) across all tabs
-	const fixedFooterLines = 5
+	// Keep the divider at a fixed row (fixedFooterLines from bottom) across all tabs
 	bLines := strings.Split(bottom, "\n")
 	if len(bLines) < fixedFooterLines {
 		// Insert blank lines right before the last line (keybindings) so both
@@ -1069,7 +1267,15 @@ func (m Model) pinFooter(s string) string {
 	return top + strings.Repeat("\n", pad) + bottom
 }
 
-func (m Model) divider() string {
+func joinSep(parts ...string) string {
+	return strings.Join(parts, sep)
+}
+
+func (m *Model) maxRowWidth() int {
+	return max(minRowWidth, m.width-rowMargin)
+}
+
+func (m *Model) divider() string {
 	w := m.width
 	if w <= 0 {
 		w = 80
@@ -1077,298 +1283,267 @@ func (m Model) divider() string {
 	return m.styles.subtle.Render(strings.Repeat("─", w))
 }
 
-// View implements tea.Model.
-func (m Model) View() string {
-	var b strings.Builder
-
-	bTab := m.styles.tab.Render("F1: Buckets")
-	dTab := m.styles.tab.Render("F2: Dupe")
-	sTab := m.styles.tab.Render("F3: Search")
-	stTab := m.styles.tab.Render("F4: Stats")
-	switch m.activeTab {
-	case tabBuckets:
-		bTab = m.styles.activeTab.Render("F1: Buckets")
-	case tabDupe:
-		dTab = m.styles.activeTab.Render("F2: Dupe")
-	case tabSearch:
-		sTab = m.styles.activeTab.Render("F3: Search")
-	case tabStats:
-		stTab = m.styles.activeTab.Render("F4: Stats")
-	}
-
-	summaryText := fmt.Sprintf("  %d buckets, %d indexed files", len(m.buckets), m.totalItems)
-	summaryStyle := m.styles.subtle.Border(lipgloss.NormalBorder(), false, false, true, false).BorderForeground(lipgloss.Color("63")).Padding(1, 0, 0, 0)
-	if len(m.buckets) == 0 && m.totalItems == 0 {
-		summaryStyle = m.styles.errStyle.Border(lipgloss.NormalBorder(), false, false, true, false).BorderForeground(lipgloss.Color("63")).Padding(1, 0, 0, 0)
-	}
-	summary := summaryStyle.Render(summaryText)
-	headerRow := lipgloss.JoinHorizontal(lipgloss.Bottom, m.styles.title.Render("dupers"), bTab, dTab, sTab, stTab, summary)
-	if rem := m.width - lipgloss.Width(headerRow); rem > 0 {
-		gap := lipgloss.NewStyle().Border(lipgloss.NormalBorder(), false, false, true, false).BorderForeground(lipgloss.Color("63")).Padding(1, 0, 0, 0).Render(strings.Repeat(" ", rem))
-		headerRow = lipgloss.JoinHorizontal(lipgloss.Bottom, headerRow, gap)
-	}
-	b.WriteString(headerRow + "\n")
-
-	if m.errMsg != "" {
-		b.WriteString(m.styles.errStyle.Render("Error: "+m.errMsg) + "\n")
-	} else if m.warnMsg != "" {
-		b.WriteString(m.styles.errStyle.Render(m.warnMsg) + "\n")
-	} else if m.statusMsg != "" {
-		if strings.Contains(m.statusMsg, "no duplicates found") {
-			b.WriteString(m.styles.subtle.Render(m.statusMsg) + "\n")
-		} else {
-			b.WriteString(m.styles.selected.Render(m.statusMsg) + "\n")
-		}
-	} else {
-		b.WriteString("\n")
-	}
-
-	if m.cleaning {
-		b.WriteString(m.styles.info.Render(m.spinner.View()+" Cleaning database (removing missing buckets and stale entries)...") + "\n")
-		return b.String()
-	}
-	if m.backingUp {
-		b.WriteString(m.styles.info.Render(m.spinner.View()+" Backing up database...") + "\n")
-		return b.String()
-	}
-	if m.updating {
-		label := " Updating bucket(s)..."
-		if m.updatingArchive {
-			label = " Updating bucket(s) with archive scan..."
-		}
-		b.WriteString(m.styles.info.Render(m.spinner.View()+label+m.progressSuffix()) + "\n\n")
-		b.WriteString(m.styles.subtle.Render("cancel (esc) • quit (ctrl+c)"))
-		return b.String()
-	}
-	if m.dupeScanning {
-		b.WriteString(m.styles.info.Render(m.spinner.View()+" Scanning for duplicates..."+m.progressSuffix()) + "\n\n")
-		b.WriteString(m.styles.subtle.Render("cancel (esc) • quit (ctrl+c)"))
-		return b.String()
-	}
-	if m.confirmDelete {
-		m.renderConfirmDelete(&b)
-		return m.pinFooter(b.String())
-	}
-	if m.confirmClean {
-		m.renderConfirmClean(&b)
-		return m.pinFooter(b.String())
-	}
-	if m.confirmDupeDelete {
-		m.renderConfirmDupeDelete(&b)
-		return m.pinFooter(b.String())
-	}
-	if m.confirmMove {
-		m.renderConfirmMove(&b)
-		return m.pinFooter(b.String())
-	}
-	if m.movingBucket {
-		m.renderMove(&b)
-		return m.pinFooter(b.String())
-	}
-	if m.addingBucket {
-		m.renderAddBucket(&b)
-		return m.pinFooter(b.String())
-	}
-
-	switch m.activeTab {
-	case tabBuckets:
-		m.renderBuckets(&b)
-	case tabSearch:
-		m.renderSearch(&b)
-	case tabDupe:
-		m.renderDupe(&b)
-	case tabStats:
-		m.renderStats(&b)
-	}
-
-	return m.pinFooter(b.String())
-}
-
-func (m Model) renderBuckets(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
+func (m *Model) renderBuckets(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
 
 	if m.viewingItems {
-		single := len(m.activeBuckets) == 1
-		var header, subtitle string
-		if single {
-			header = fmt.Sprintf("Bucket: %s (%d files)", truncate(m.activeBuckets[0], maxRow-20), len(m.items))
-			subtitle = "SHA-256 prefix and relative path for each indexed file in this bucket."
-		} else {
-			header = fmt.Sprintf("%d Selected Buckets (%d files)", len(m.activeBuckets), len(m.items))
-			subtitle = "SHA-256 prefix and full path for indexed files across the selected buckets."
-		}
-		b.WriteString(m.styles.dbBadge.Render("BUCKET ITEMS") + " " + m.styles.info.Render(header) + "\n")
-		b.WriteString(m.styles.subtle.Render(subtitle) + "\n\n")
-
-		if len(m.items) == 0 {
-			b.WriteString(m.styles.subtle.Render("  (empty)") + "\n")
-		} else {
-			end := min(m.itemOffset+m.listHeight(), len(m.items))
-			for i := m.itemOffset; i < end; i++ {
-				it := m.items[i]
-				display := it.path
-				if single {
-					if rel := strings.TrimLeft(strings.TrimPrefix(it.path, it.bucket), `/\`); rel != "" {
-						display = rel
-					}
-				}
-				p := truncate(display, maxRow-16)
-				if i == m.itemCursor {
-					b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.selected.Render(p) + "  " + m.styles.subtle.Render(it.shortSum) + "\n")
-				} else {
-					b.WriteString("  " + m.styles.subtle.Render(it.shortSum) + "  " + p + "\n")
-				}
-			}
-		}
-
-		b.WriteString("\n" + m.divider() + "\n")
-		if len(m.items) > 0 {
-			cur := m.items[m.itemCursor]
-			b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Item %d/%d  SHA-256: %s", m.itemCursor+1, len(m.items), cur.fullSum)) + "\n")
-			b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
-			b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.path, maxRow-6)) + "\n")
-		}
-		b.WriteString(m.styles.subtle.Render("back (esc) • dupe (tab) • quit (q, ctrl+c)"))
+		m.renderBucketItems(b, maxRow)
 		return
 	}
 
-	b.WriteString(m.styles.dbBadge.Render("DATABASE") + " " + m.styles.info.Render("Indexed directories (buckets) stored in your dupers database.") + "\n")
-	b.WriteString(m.styles.subtle.Render("Press Enter/Right to browse files, Space to select, Esc to unselect, or d to delete.") + "\n\n")
+	b.WriteString(m.styles.dbBadge.Render(badgeDatabase))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Indexed directories (buckets) stored in your dupers database."))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(
+		"Press Enter/Right to browse files, Space to select, Esc to unselect, or d to delete."))
+	b.WriteString("\n\n")
 
 	if len(m.buckets) == 0 {
-		b.WriteString(m.styles.info.Render("  No buckets in database. Press ") + m.styles.selected.Render("(a)") + m.styles.info.Render(" to add a directory.") + "\n\n")
-		b.WriteString(m.styles.subtle.Render("  A bucket is a directory whose file checksums are indexed,") + "\n")
-		b.WriteString(m.styles.subtle.Render("  so you can run fast duplicate checks (F2) and searches (F3).") + "\n")
+		b.WriteString(m.styles.info.Render("  No buckets in database. Press "))
+		b.WriteString(m.styles.selected.Render("(a)"))
+		b.WriteString(m.styles.info.Render(" to add a directory."))
+		b.WriteString("\n\n")
+		b.WriteString(m.styles.subtle.Render("  A bucket is a directory whose file checksums are indexed,"))
+		b.WriteString("\n")
+		b.WriteString(m.styles.subtle.Render("  so you can run fast duplicate checks (F2) and searches (F3)."))
+		b.WriteString("\n")
 	} else {
-		end := min(m.bucketOffset+m.listHeight(), len(m.buckets))
-		for i := m.bucketOffset; i < end; i++ {
-			bk := m.buckets[i]
-			dot := m.styles.subtle.Render("○")
-			if m.selectedBuckets[bk.name] {
-				dot = m.styles.detail.Render("●")
-			}
-			countTag := fmt.Sprintf("(%d files)", bk.count)
-			missLen := 0
-			if bk.missing {
-				missLen = len(" [missing]")
-			}
-			name := truncate(bk.name, maxRow-len(countTag)-missLen-6)
-			label := fmt.Sprintf("%s %s", name, countTag)
-			if i == m.bucketCursor {
-				line := m.styles.selected.Render("▸") + " " + dot + " " + m.styles.selected.Render(label)
-				if bk.missing {
-					line += " " + m.styles.errStyle.Render("[missing]")
-				}
-				b.WriteString(line + "\n")
-			} else {
-				line := "  " + dot + " " + label
-				if bk.missing {
-					line += " " + m.styles.errStyle.Render("[missing]")
-				}
-				b.WriteString(line + "\n")
-			}
-		}
+		m.renderBucketRows(b, maxRow)
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
 	if len(m.buckets) > 0 {
 		cur := m.buckets[m.bucketCursor]
 		selInfo := ""
 		if len(m.selectedBuckets) > 0 {
 			selInfo = fmt.Sprintf("  Selected: %d", len(m.selectedBuckets))
 		}
-		status := ""
+		b.WriteString(m.styles.subtle.Render(
+			fmt.Sprintf("Bucket %d/%d (%d files)%s", m.bucketCursor+1, len(m.buckets), cur.count, selInfo)))
 		if cur.missing {
-			status = "  " + m.styles.errStyle.Render("missing on disk")
+			b.WriteString("  ")
+			b.WriteString(m.styles.errStyle.Render("missing on disk"))
 		}
-		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Bucket %d/%d (%d files)%s", m.bucketCursor+1, len(m.buckets), cur.count, selInfo)) + status + "\n")
-		b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.name, maxRow-6)) + "\n")
-		b.WriteString(m.styles.info.Render("Bucket: up (u) • up+ (U) • move (m) • delete (d)") + "\n")
+		b.WriteString("\n")
+		const label = "Path: "
+		b.WriteString(m.styles.detail.Render(label + truncate(cur.name, maxRow-len(label))))
+		b.WriteString("\n")
+		b.WriteString(m.styles.info.Render("Bucket: " + joinSep("up (u)", "up+ (U)", "move (m)", "delete (d)")))
+		b.WriteString("\n")
 	}
-	b.WriteString(m.styles.selected.Render("add new (a)") + m.styles.subtle.Render(" • clean (c) • backup (b) • dupe (tab) • quit (q, ctrl+c)"))
+	b.WriteString(m.styles.selected.Render("add new (a)"))
+	b.WriteString(m.styles.subtle.Render(sep + joinSep("clean (c)", "backup (b)", "dupe (tab)", "quit (q, ctrl+c)")))
 }
 
-func (m Model) renderConfirmClean(b *strings.Builder) {
+func (m *Model) renderBucketItems(b *strings.Builder, maxRow int) {
+	const (
+		headerPad = 20
+		pathPad   = 6
+	)
+	single := len(m.activeBuckets) == 1
+	header := fmt.Sprintf("%d Selected Buckets (%d files)", len(m.activeBuckets), len(m.items))
+	subtitle := "SHA-256 prefix and full path for indexed files across the selected buckets."
+	if single {
+		header = fmt.Sprintf("Bucket: %s (%d files)", truncate(m.activeBuckets[0], maxRow-headerPad), len(m.items))
+		subtitle = "SHA-256 prefix and relative path for each indexed file in this bucket."
+	}
+	b.WriteString(m.styles.dbBadge.Render(badgeBucketItems))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render(header))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(subtitle))
+	b.WriteString("\n\n")
+
+	if len(m.items) == 0 {
+		b.WriteString(m.styles.subtle.Render("  (empty)"))
+		b.WriteString("\n")
+	} else {
+		m.renderBucketItemRows(b, maxRow, single)
+	}
+
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	if len(m.items) > 0 {
+		cur := m.items[m.itemCursor]
+		b.WriteString(m.styles.subtle.Render(
+			fmt.Sprintf("Item %d/%d  SHA-256: %s", m.itemCursor+1, len(m.items), cur.fullSum)))
+		b.WriteString("\n")
+		b.WriteString(m.styles.info.Render(m.diskLine()))
+		b.WriteString("\n")
+		b.WriteString(m.styles.detail.Render("Path: " + truncate(cur.path, maxRow-pathPad)))
+		b.WriteString("\n")
+	}
+	b.WriteString(m.styles.subtle.Render(joinSep("back (esc)", "dupe (tab)", "quit (q, ctrl+c)")))
+}
+
+func (m *Model) renderBucketItemRows(b *strings.Builder, maxRow int, single bool) {
+	const sumPad = 16
+	end := min(m.itemOffset+m.listHeight(), len(m.items))
+	for i := m.itemOffset; i < end; i++ {
+		it := m.items[i]
+		display := it.path
+		if single {
+			if rel := strings.TrimLeft(strings.TrimPrefix(it.path, it.bucket), `/\`); rel != "" {
+				display = rel
+			}
+		}
+		p := truncate(display, maxRow-sumPad)
+		if i == m.itemCursor {
+			fmt.Fprintf(b, "%s %s  %s\n",
+				m.styles.selected.Render(cursor), m.styles.selected.Render(p), m.styles.subtle.Render(it.shortSum))
+			continue
+		}
+		fmt.Fprintf(b, "  %s  %s\n", m.styles.subtle.Render(it.shortSum), p)
+	}
+}
+
+func (m *Model) renderBucketRows(b *strings.Builder, maxRow int) {
+	const namePad = 6
+	end := min(m.bucketOffset+m.listHeight(), len(m.buckets))
+	for i := m.bucketOffset; i < end; i++ {
+		bk := m.buckets[i]
+		dot := m.styles.subtle.Render(uncheck)
+		if m.selectedBuckets[bk.name] {
+			dot = m.styles.detail.Render(checked)
+		}
+		countTag := fmt.Sprintf("(%d files)", bk.count)
+		missLen := 0
+		if bk.missing {
+			missLen = len(" [missing]")
+		}
+		name := truncate(bk.name, maxRow-len(countTag)-missLen-namePad)
+		label := fmt.Sprintf("%s %s", name, countTag)
+		if i == m.bucketCursor {
+			fmt.Fprintf(b, "%s %s %s", m.styles.selected.Render(cursor), dot, m.styles.selected.Render(label))
+		} else {
+			fmt.Fprintf(b, "  %s %s", dot, label)
+		}
+		if bk.missing {
+			b.WriteString(" ")
+			b.WriteString(m.styles.errStyle.Render("[missing]"))
+		}
+		b.WriteString("\n")
+	}
+}
+
+func (m *Model) renderConfirmClean(b *strings.Builder) {
 	missingCount := 0
 	for _, bk := range m.buckets {
 		if bk.missing {
 			missingCount++
 		}
 	}
-	b.WriteString(m.styles.errStyle.Render("Confirm database clean") + "\n")
-	b.WriteString(m.styles.subtle.Render("This removes missing buckets and stale file entries from the database. No files on disk will be deleted.") + "\n\n")
-	b.WriteString(fmt.Sprintf("  Total buckets:   %d\n", len(m.buckets)))
-	b.WriteString(fmt.Sprintf("  Missing buckets: %d\n", missingCount))
-	b.WriteString("\n" + m.divider() + "\n")
-	b.WriteString(m.styles.detail.Render("Clean the database now? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
+	b.WriteString(m.styles.errStyle.Render("Confirm database clean"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(
+		"This removes missing buckets and stale file entries from the database. No files on disk will be deleted."))
+	b.WriteString("\n\n")
+	fmt.Fprintf(b, "  Total buckets:   %d\n", len(m.buckets))
+	fmt.Fprintf(b, "  Missing buckets: %d\n", missingCount)
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	b.WriteString(m.styles.detail.Render("Clean the database now? [y/N]"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("confirm (y)", "cancel (n, esc, enter)")))
 }
 
-func (m Model) renderConfirmDelete(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
-	pending := m.pendingDeleteBuckets()
+func (m *Model) renderConfirmDelete(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
+	pending := m.targetBuckets()
 	totalFiles := 0
 	for _, bk := range pending {
 		totalFiles += bk.count
 	}
 
-	b.WriteString(m.styles.errStyle.Render(fmt.Sprintf("Confirm deletion of %d bucket(s) (%d indexed files)", len(pending), totalFiles)) + "\n")
-	b.WriteString(m.styles.subtle.Render("This removes the buckets from the dupers database only. No files on disk will be deleted.") + "\n\n")
+	b.WriteString(m.styles.errStyle.Render(
+		fmt.Sprintf("Confirm deletion of %d bucket(s) (%d indexed files)", len(pending), totalFiles)))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(
+		"This removes the buckets from the dupers database only. No files on disk will be deleted."))
+	b.WriteString("\n\n")
 
 	limit := min(len(pending), m.listHeight())
+	const bulletPad = 4
 	for i := range limit {
 		bk := pending[i]
 		countTag := fmt.Sprintf("(%d files)", bk.count)
-		name := truncate(bk.name, maxRow-len(countTag)-4)
-		b.WriteString(fmt.Sprintf("  - %s %s\n", name, m.styles.subtle.Render(countTag)))
+		name := truncate(bk.name, maxRow-len(countTag)-bulletPad)
+		fmt.Fprintf(b, "  - %s %s\n", name, m.styles.subtle.Render(countTag))
 	}
 	if len(pending) > limit {
 		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("  ... and %d more bucket(s)\n", len(pending)-limit)))
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
-	b.WriteString(m.styles.detail.Render("Remove these buckets from the database? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	b.WriteString(m.styles.detail.Render("Remove these buckets from the database? [y/N]"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("confirm (y)", "cancel (n, esc, enter)")))
 }
 
-func (m Model) renderSearch(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
+func (m *Model) renderSearch(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
 
-	mode := fmt.Sprintf("filename-only: %v • exact-case: %v • matches: %d",
-		m.filenameOnly, m.exactCase, len(m.results))
-	b.WriteString(m.styles.dbBadge.Render("SEARCH") + " " + m.styles.subtle.Render(mode) + "\n")
-	b.WriteString("Search: " + m.input.View() + "\n\n")
+	mode := fmt.Sprintf("filename-only: %v%sexact-case: %v%smatches: %d",
+		m.filenameOnly, sep, m.exactCase, sep, len(m.results))
+	b.WriteString(m.styles.dbBadge.Render(badgeSearch))
+	b.WriteString(" ")
+	b.WriteString(m.styles.subtle.Render(mode))
+	b.WriteString("\nSearch: ")
+	b.WriteString(m.input.View())
+	b.WriteString("\n\n")
 
-	if strings.TrimSpace(m.input.Value()) == "" {
-		b.WriteString(m.styles.subtle.Render("  Start typing a filename or path fragment to search.") + "\n")
-	} else if len(m.results) == 0 {
-		b.WriteString(m.styles.subtle.Render("  No matching files found.") + "\n")
-	} else {
+	switch {
+	case strings.TrimSpace(m.input.Value()) == "":
+		b.WriteString(m.styles.subtle.Render("  Start typing a filename or path fragment to search."))
+		b.WriteString("\n")
+	case len(m.results) == 0:
+		b.WriteString(m.styles.subtle.Render("  No matching files found."))
+		b.WriteString("\n")
+	default:
 		end := min(m.resultOffset+m.listHeight(), len(m.results))
 		for i := m.resultOffset; i < end; i++ {
 			r := m.results[i]
 			p := truncate(r.path, maxRow)
 			if i == m.resultCursor {
-				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.selected.Render(p) + "\n")
+				fmt.Fprintf(b, "%s %s\n", m.styles.selected.Render(cursor), m.styles.selected.Render(p))
 			} else {
-				b.WriteString("  " + p + "\n")
+				fmt.Fprintf(b, "  %s\n", p)
 			}
 		}
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
 	if len(m.results) > 0 {
 		cur := m.results[m.resultCursor]
-		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Match %d/%d  Bucket: %s", m.resultCursor+1, len(m.results), truncate(cur.bucket, maxRow-24))) + "\n")
-		b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
-		b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.path, maxRow-6)) + "\n")
+		const pathLabel = "Path: "
+		const metaPad = 24
+		b.WriteString(m.styles.subtle.Render(
+			fmt.Sprintf("Match %d/%d  Bucket: %s", m.resultCursor+1, len(m.results), truncate(cur.bucket, maxRow-metaPad))))
+		b.WriteString("\n")
+		b.WriteString(m.styles.info.Render(m.diskLine()))
+		b.WriteString("\n")
+		b.WriteString(m.styles.detail.Render(pathLabel + truncate(cur.path, maxRow-len(pathLabel))))
+		b.WriteString("\n")
 	}
-	b.WriteString(m.styles.subtle.Render("clear (esc) • filename (ctrl+n) • exact (ctrl+e) • stats (tab) • quit (ctrl+c)"))
+	b.WriteString(m.styles.subtle.Render(
+		joinSep("clear (esc)", "filename (ctrl+n)", "exact (ctrl+e)", "stats (tab)", "quit (ctrl+c)")))
 }
 
-func (m Model) renderStats(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
-	b.WriteString(m.styles.dbBadge.Render("STATISTICS") + " " + m.styles.info.Render("Database and application information.") + "\n\n")
+func (m *Model) renderStats(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
+	b.WriteString(m.styles.dbBadge.Render(badgeStatistics))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Database and application information."))
+	b.WriteString("\n\n")
 
 	dbPath := m.db.Path()
 	missingCount := 0
@@ -1378,15 +1553,18 @@ func (m Model) renderStats(b *strings.Builder) {
 		}
 	}
 
-	b.WriteString(m.styles.title.Render("Database") + "\n")
-	b.WriteString(fmt.Sprintf("  Location:  %s\n", truncate(dbPath, maxRow-13)))
+	b.WriteString(m.styles.title.Render("Database"))
+	b.WriteString("\n")
+	const label = "  Location:  "
+	fmt.Fprintf(b, "%s%s\n", label, truncate(dbPath, maxRow-len(label)))
 	if info, err := os.Stat(dbPath); err == nil {
 		size := uint64(max(0, info.Size()))
-		b.WriteString(fmt.Sprintf("  File size: %s (%v)\n", humanize.Bytes(size), info.Mode()))
-		b.WriteString(fmt.Sprintf("  Modified:  %s\n", info.ModTime().Local().Format("02 Jan 2006 15:04:05")))
+		fmt.Fprintf(b, "  File size: %s (%v)\n", humanize.Bytes(size), info.Mode())
+		fmt.Fprintf(b, "  Modified:  %s\n",
+			info.ModTime().Local().Format("02 Jan 2006 15:04:05")) //nolint:gosmopolitan
 	}
-	b.WriteString(fmt.Sprintf("  Buckets:   %d (%d missing on disk)\n", len(m.buckets), missingCount))
-	b.WriteString(fmt.Sprintf("  Files:     %d indexed\n\n", m.totalItems))
+	fmt.Fprintf(b, "  Buckets:   %d (%d missing on disk)\n", len(m.buckets), missingCount)
+	fmt.Fprintf(b, "  Files:     %d indexed\n\n", m.totalItems)
 
 	ver := m.version
 	if ver == "" {
@@ -1398,13 +1576,16 @@ func (m Model) renderStats(b *strings.Builder) {
 	}
 	exe, _ := os.Executable()
 
-	b.WriteString(m.styles.title.Render("Application") + "\n")
-	b.WriteString(fmt.Sprintf("  Version:   dupers v%s\n", ver))
-	b.WriteString(fmt.Sprintf("  Build:     %s\n", build))
-	b.WriteString(fmt.Sprintf("  Platform:  %s/%s\n", runtime.GOOS, runtime.GOARCH))
-	b.WriteString(fmt.Sprintf("  Go:        %s\n", strings.Replace(runtime.Version(), "go", "v", 1)))
-	b.WriteString(fmt.Sprintf("  Path:      %s\n", truncate(exe, maxRow-13)))
-
-	b.WriteString("\n" + m.divider() + "\n")
-	b.WriteString(m.styles.subtle.Render("buckets (tab) • quit (q, ctrl+c)"))
+	b.WriteString(m.styles.title.Render("Application"))
+	b.WriteString("\n")
+	fmt.Fprintf(b, "  Version:   dupers v%s\n", ver)
+	fmt.Fprintf(b, "  Build:     %s\n", build)
+	fmt.Fprintf(b, "  Platform:  %s/%s\n", runtime.GOOS, runtime.GOARCH)
+	fmt.Fprintf(b, "  Go:        %s\n", strings.Replace(runtime.Version(), "go", "v", 1))
+	const pathLabel = "  Path:      "
+	fmt.Fprintf(b, "%s%s\n", pathLabel, truncate(exe, maxRow-len(pathLabel)))
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("buckets (tab)", "quit (q, ctrl+c)")))
 }

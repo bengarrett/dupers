@@ -1,9 +1,8 @@
-// © Ben Garrett https://github.com/bengarrett/dupers
+//nolint:ireturn
 package tui
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,133 +22,126 @@ func (m *Model) startAddBucket() {
 	m.loadMoveDir(m.dupeDir)
 }
 
-func (m Model) updateAddBucket(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c", "q":
-		return m, tea.Quit
-	case "esc":
-		m.addingBucket = false
+func (m *Model) updateAddBucket(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if scrollList(key, &m.moveCursor, &m.moveOffset, len(m.moveEntries), m.listHeight()) {
 		return m, nil
-	case "up", "k":
-		if m.moveCursor > 0 {
-			m.moveCursor--
-			if m.moveCursor < m.moveOffset {
-				m.moveOffset = m.moveCursor
-			}
-		}
-	case "down", "j":
-		if m.moveCursor < len(m.moveEntries)-1 {
-			m.moveCursor++
-			if m.moveCursor >= m.moveOffset+m.listHeight() {
-				m.moveOffset = m.moveCursor - m.listHeight() + 1
-			}
-		}
-	case "pgup":
-		m.moveCursor = max(0, m.moveCursor-m.listHeight())
-		m.moveOffset = min(m.moveOffset, m.moveCursor)
-	case "pgdown":
-		if len(m.moveEntries) > 0 {
-			m.moveCursor = min(len(m.moveEntries)-1, m.moveCursor+m.listHeight())
-			if m.moveCursor >= m.moveOffset+m.listHeight() {
-				m.moveOffset = m.moveCursor - m.listHeight() + 1
-			}
-		}
-	case "left", "backspace", "h":
-		parent := filepath.Dir(m.moveDir)
-		if parent != m.moveDir {
-			prevName := filepath.Base(m.moveDir)
-			m.loadMoveDir(parent)
-			for i, e := range m.moveEntries {
-				if e.name == prevName {
-					m.moveCursor = i
-					if i >= m.listHeight() {
-						m.moveOffset = i - m.listHeight()/2
-					}
-					break
-				}
-			}
-		}
+	}
+	switch key {
+	case ctrlc, "q":
+		return m, tea.Quit
+	case esc:
+		m.addingBucket = false
+	case left, backspace, "h":
+		m.moveParentDir()
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
 			m.loadMoveDir(home)
 		}
 	case "/":
 		m.loadMoveDir(string(filepath.Separator))
-	case "enter", "right", "l":
+	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
-			target := filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
-			m.loadMoveDir(target)
+			m.loadMoveDir(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
 		}
 	case "a", "A":
-		target := m.moveDir
-		if len(m.moveEntries) > 0 {
-			target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
-		}
-		absTarget, err := database.Abs(target)
-		if err != nil {
-			m.errMsg = err.Error()
-			return m, nil
-		}
-		archives := msg.String() == "A"
-		ctx, cancel := context.WithCancel(context.Background())
-		m.updateCancel = cancel
-		m.addingBucket = false
-		m.updating = true
-		m.updatingArchive = archives
-		m.opStart = time.Now()
-		m.opProgress = new(atomic.Int64)
-		m.errMsg = ""
-		m.statusMsg = ""
-		db := m.db
-		progress := m.opProgress
-		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
-			defer cancel()
-			cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
-			var err error
-			if archives {
-				err = cfg.WalkArchiver(db, dupe.Bucket(absTarget))
-			} else {
-				err = cfg.WalkDir(db, dupe.Bucket(absTarget))
-			}
-			return updateDoneMsg{count: 1, archives: archives, err: err}
-		})
+		return m, m.startAddBucketScan(key == "A")
 	}
 	return m, nil
 }
 
-func (m Model) renderAddBucket(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
-	b.WriteString(m.styles.badge.Render("ADD BUCKET") + " " +
-		m.styles.info.Render("Press ") + m.styles.selected.Render("(a)") +
-		m.styles.info.Render(" to add folder, or ") + m.styles.selected.Render("(A)") +
-		m.styles.info.Render(" to include archives.") + "\n")
-	b.WriteString(m.styles.info.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
-
-	if len(m.moveEntries) == 0 {
-		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press a/A to add current directory)") + "\n")
-	} else {
-		end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
-		for i := m.moveOffset; i < end; i++ {
-			branch := "├─"
-			if i == len(m.moveEntries)-1 {
-				branch = "└─"
-			}
-			label := truncate(m.moveEntries[i].name+"/", maxRow-7)
-			if i == m.moveCursor {
-				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
-			} else {
-				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
-			}
-		}
-	}
-
-	b.WriteString("\n" + m.divider() + "\n")
+func (m *Model) startAddBucketScan(archives bool) tea.Cmd {
 	target := m.moveDir
 	if len(m.moveEntries) > 0 {
 		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
 	}
-	b.WriteString(m.styles.detail.Render("Folder: "+truncate(target, maxRow-8)) + "\n")
-	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • cancel (esc) • quit (q, ctrl+c)"))
+	absTarget, err := database.Abs(target)
+	if err != nil {
+		m.errMsg = err.Error()
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	m.updateCancel = cancel
+	m.addingBucket = false
+	m.updating = true
+	m.updatingArchive = archives
+	m.opStart = time.Now()
+	m.opProgress = new(atomic.Int64)
+	m.errMsg = ""
+	m.statusMsg = ""
+	db := m.db
+	progress := m.opProgress
+	return tea.Batch(m.spinner.Tick, func() tea.Msg {
+		defer cancel()
+		cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
+		var walkErr error
+		if archives {
+			walkErr = cfg.WalkArchiver(db, dupe.Bucket(absTarget))
+		} else {
+			walkErr = cfg.WalkDir(db, dupe.Bucket(absTarget))
+		}
+		return updateDoneMsg{count: 1, archives: archives, err: walkErr}
+	})
+}
+
+func (m *Model) renderAddBucket(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
+	b.WriteString(m.styles.badge.Render(badgeAddBucket))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Press "))
+	b.WriteString(m.styles.selected.Render("(a)"))
+	b.WriteString(m.styles.info.Render(" to add folder, or "))
+	b.WriteString(m.styles.selected.Render("(A)"))
+	b.WriteString(m.styles.info.Render(" to include archives."))
+	b.WriteString("\n")
+	const fsLabel = "Filesystem: "
+	b.WriteString(m.styles.info.Render(fsLabel + truncate(m.moveDir, maxRow-len(fsLabel))))
+	b.WriteString("\n\n")
+
+	if len(m.moveEntries) == 0 {
+		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press a/A to add current directory)"))
+		b.WriteString("\n")
+	} else {
+		m.renderMoveEntries(b, maxRow)
+	}
+
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	target := m.moveDir
+	if len(m.moveEntries) > 0 {
+		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
+	}
+	const folderLabel = "Folder: "
+	b.WriteString(m.styles.detail.Render(folderLabel + truncate(target, maxRow-len(folderLabel))))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("home (~)", "root (/)", "cancel (esc)", "quit (q, ctrl+c)")))
+}
+
+func (m *Model) renderMoveEntries(b *strings.Builder, maxRow int) {
+	end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
+	const treePad = 7
+	for i := m.moveOffset; i < end; i++ {
+		branch := "├─"
+		if i == len(m.moveEntries)-1 {
+			branch = "└─"
+		}
+		label := truncate(m.moveEntries[i].name+"/", maxRow-treePad)
+		if i == m.moveCursor {
+			b.WriteString(m.styles.selected.Render(cursor))
+			b.WriteString(" ")
+			b.WriteString(m.styles.subtle.Render(branch))
+			b.WriteString(" ")
+			b.WriteString(m.styles.selected.Render(label))
+			b.WriteString("\n")
+		} else {
+			b.WriteString("  ")
+			b.WriteString(m.styles.subtle.Render(branch))
+			b.WriteString(" ")
+			b.WriteString(m.styles.dir.Render(label))
+			b.WriteString("\n")
+		}
+	}
 }
 
 func (m *Model) startMoveBucket(src string) {
@@ -190,62 +182,27 @@ func (m *Model) loadMoveDir(dir string) {
 	m.moveOffset = 0
 }
 
-func (m Model) updateMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch msg.String() {
-	case "ctrl+c", "q":
-		return m, tea.Quit
-	case "esc":
-		m.movingBucket = false
+func (m *Model) updateMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	key := msg.String()
+	if scrollList(key, &m.moveCursor, &m.moveOffset, len(m.moveEntries), m.listHeight()) {
 		return m, nil
-	case "up", "k":
-		if m.moveCursor > 0 {
-			m.moveCursor--
-			if m.moveCursor < m.moveOffset {
-				m.moveOffset = m.moveCursor
-			}
-		}
-	case "down", "j":
-		if m.moveCursor < len(m.moveEntries)-1 {
-			m.moveCursor++
-			if m.moveCursor >= m.moveOffset+m.listHeight() {
-				m.moveOffset = m.moveCursor - m.listHeight() + 1
-			}
-		}
-	case "pgup":
-		m.moveCursor = max(0, m.moveCursor-m.listHeight())
-		m.moveOffset = min(m.moveOffset, m.moveCursor)
-	case "pgdown":
-		if len(m.moveEntries) > 0 {
-			m.moveCursor = min(len(m.moveEntries)-1, m.moveCursor+m.listHeight())
-			if m.moveCursor >= m.moveOffset+m.listHeight() {
-				m.moveOffset = m.moveCursor - m.listHeight() + 1
-			}
-		}
-	case "left", "backspace", "h":
-		parent := filepath.Dir(m.moveDir)
-		if parent != m.moveDir {
-			prevName := filepath.Base(m.moveDir)
-			m.loadMoveDir(parent)
-			for i, e := range m.moveEntries {
-				if e.name == prevName {
-					m.moveCursor = i
-					if i >= m.listHeight() {
-						m.moveOffset = i - m.listHeight()/2
-					}
-					break
-				}
-			}
-		}
+	}
+	switch key {
+	case ctrlc, "q":
+		return m, tea.Quit
+	case esc:
+		m.movingBucket = false
+	case left, backspace, "h":
+		m.moveParentDir()
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
 			m.loadMoveDir(home)
 		}
 	case "/":
 		m.loadMoveDir(string(filepath.Separator))
-	case "enter", "right", "l":
+	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
-			target := filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
-			m.loadMoveDir(target)
+			m.loadMoveDir(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
 		}
 	case "m":
 		target := m.moveDir
@@ -259,11 +216,30 @@ func (m Model) updateMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateConfirmMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) moveParentDir() {
+	parent := filepath.Dir(m.moveDir)
+	if parent == m.moveDir {
+		return
+	}
+	prevName := filepath.Base(m.moveDir)
+	m.loadMoveDir(parent)
+	const half = 2
+	for i, e := range m.moveEntries {
+		if e.name == prevName {
+			m.moveCursor = i
+			if i >= m.listHeight() {
+				m.moveOffset = i - m.listHeight()/half
+			}
+			break
+		}
+	}
+}
+
+func (m *Model) updateConfirmMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "ctrl+c":
+	case ctrlc:
 		return m, tea.Quit
-	case "n", "N", "esc", "enter":
+	case "n", "N", esc, enter:
 		m.confirmMove = false
 		return m, nil
 	case "y", "Y":
@@ -284,54 +260,62 @@ func (m Model) updateConfirmMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if err := m.loadBuckets(); err != nil {
 			m.errMsg = err.Error()
 		}
-		m.statusMsg = fmt.Sprintf("Renamed bucket to %s", absTarget)
+		m.statusMsg = "Renamed bucket to " + absTarget
 		return m, nil
 	}
 	return m, nil
 }
 
-func (m Model) renderMove(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
-	b.WriteString(m.styles.badge.Render("MOVE BUCKET") + " " +
-		m.styles.info.Render("Press ") + m.styles.selected.Render("(m)") +
-		m.styles.info.Render(" to move bucket to the highlighted folder.") + "\n")
-	b.WriteString(m.styles.subtle.Render("From:       "+truncate(m.moveSource, maxRow-12)) + "\n")
-	b.WriteString(m.styles.info.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
+func (m *Model) renderMove(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
+	b.WriteString(m.styles.badge.Render(badgeMoveBucket))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Press "))
+	b.WriteString(m.styles.selected.Render("(m)"))
+	b.WriteString(m.styles.info.Render(" to move bucket to the highlighted folder."))
+	b.WriteString("\n")
+	const fromLabel = "From:       "
+	b.WriteString(m.styles.subtle.Render(fromLabel + truncate(m.moveSource, maxRow-len(fromLabel))))
+	b.WriteString("\n")
+	const fsLabel = "Filesystem: "
+	b.WriteString(m.styles.info.Render(fsLabel + truncate(m.moveDir, maxRow-len(fsLabel))))
+	b.WriteString("\n\n")
 
 	if len(m.moveEntries) == 0 {
-		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press m to use current directory)") + "\n")
+		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press m to use current directory)"))
+		b.WriteString("\n")
 	} else {
-		end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
-		for i := m.moveOffset; i < end; i++ {
-			branch := "├─"
-			if i == len(m.moveEntries)-1 {
-				branch = "└─"
-			}
-			label := truncate(m.moveEntries[i].name+"/", maxRow-7)
-			if i == m.moveCursor {
-				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
-			} else {
-				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
-			}
-		}
+		m.renderMoveEntries(b, maxRow)
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
 	target := m.moveDir
 	if len(m.moveEntries) > 0 {
 		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
 	}
-	b.WriteString(m.styles.detail.Render("New: "+truncate(target, maxRow-5)) + "\n")
-	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • cancel (esc) • quit (q, ctrl+c)"))
+	const newLabel = "New: "
+	b.WriteString(m.styles.detail.Render(newLabel + truncate(target, maxRow-len(newLabel))))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("home (~)", "root (/)", "cancel (esc)", "quit (q, ctrl+c)")))
 }
 
-func (m Model) renderConfirmMove(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
-	b.WriteString(m.styles.info.Render("Confirm bucket rename") + "\n")
-	b.WriteString(m.styles.subtle.Render("Renames the bucket in the database only. No files on disk will be moved.") + "\n\n")
-	b.WriteString("  Old: " + m.styles.subtle.Render(truncate(m.moveSource, maxRow-7)) + "\n")
-	b.WriteString("  New: " + m.styles.selected.Render(truncate(m.moveTarget, maxRow-7)) + "\n")
-	b.WriteString("\n" + m.divider() + "\n")
-	b.WriteString(m.styles.detail.Render("Rename this bucket in the database? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
+func (m *Model) renderConfirmMove(b *strings.Builder) {
+	maxRow := m.maxRowWidth()
+	b.WriteString(m.styles.info.Render("Confirm bucket rename"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render("Renames the bucket in the database only. No files on disk will be moved."))
+	b.WriteString("\n\n")
+	const oldLabel = "  Old: "
+	b.WriteString(oldLabel)
+	b.WriteString(m.styles.subtle.Render(truncate(m.moveSource, maxRow-len(oldLabel))))
+	b.WriteString("\n  New: ")
+	b.WriteString(m.styles.selected.Render(truncate(m.moveTarget, maxRow-len(oldLabel))))
+	b.WriteString("\n\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	b.WriteString(m.styles.detail.Render("Rename this bucket in the database? [y/N]"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(joinSep("confirm (y)", "cancel (n, esc, enter)")))
 }
