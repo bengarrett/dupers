@@ -3,7 +3,6 @@ package tui_test
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -103,8 +102,10 @@ func TestDupeTab(t *testing.T) {
 	tmp := t.TempDir()
 	srcData, err := os.ReadFile(mock.Item(t, 0))
 	be.Err(t, err, nil)
-	dupFile := filepath.Join(tmp, "copy.txt")
-	be.Err(t, os.WriteFile(dupFile, srcData, mock.PrivateFile), nil)
+	root, err := os.OpenRoot(tmp)
+	be.Err(t, err, nil)
+	defer root.Close()
+	be.Err(t, root.WriteFile("copy.txt", srcData, mock.PrivateFile), nil)
 
 	t.Chdir(tmp)
 	m, err := tui.New(db, true)
@@ -137,6 +138,6 @@ func TestDupeTab(t *testing.T) {
 
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
 	be.True(t, strings.Contains(updated.View(), "Deleted 1 duplicate file from disk."))
-	_, statErr := os.Stat(dupFile)
+	_, statErr := root.Stat("copy.txt")
 	be.True(t, os.IsNotExist(statErr))
 }

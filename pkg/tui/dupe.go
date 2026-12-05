@@ -3,6 +3,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -37,7 +38,9 @@ type dupeScanDoneMsg struct {
 }
 
 // scanDupes compares target (file or directory) against stored hashes in buckets (or all buckets if empty).
-func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64) ([]dupeMatch, int, error) {
+func scanDupes(
+	ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64,
+) ([]dupeMatch, int, error) {
 	absTarget, err := filepath.Abs(target)
 	if err != nil {
 		return nil, 0, err
@@ -46,25 +49,9 @@ func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string
 	if err != nil {
 		return nil, 0, err
 	}
-
-	if len(buckets) == 0 {
-		buckets, err = database.All(db)
-		if err != nil {
-			return nil, 0, err
-		}
-	}
-
-	compares := make(map[[32]byte]string)
-	for _, b := range buckets {
-		list, err := database.List(db, b)
-		if err != nil {
-			continue
-		}
-		for p, sum := range list {
-			if _, exists := compares[sum]; !exists {
-				compares[sum] = string(p)
-			}
-		}
+	compares, err := loadBucketHashes(db, buckets)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	var matches []dupeMatch
@@ -94,11 +81,33 @@ func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string
 	if err := walkDupeDir(ctx, absTarget, checkFile); err != nil {
 		return nil, scanned, err
 	}
-
 	sort.Slice(matches, func(i, j int) bool {
 		return matches[i].source < matches[j].source
 	})
 	return matches, scanned, nil
+}
+
+func loadBucketHashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
+	if len(buckets) == 0 {
+		var err error
+		buckets, err = database.All(db)
+		if err != nil {
+			return nil, err
+		}
+	}
+	compares := make(map[[32]byte]string)
+	for _, b := range buckets {
+		list, err := database.List(db, b)
+		if err != nil {
+			continue
+		}
+		for p, sum := range list {
+			if _, exists := compares[sum]; !exists {
+				compares[sum] = string(p)
+			}
+		}
+	}
+	return compares, nil
 }
 
 func walkDupeDir(ctx context.Context, root string, checkFile func(string)) error {
@@ -106,7 +115,13 @@ func walkDupeDir(ctx context.Context, root string, checkFile func(string)) error
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if walkErr != nil || path == root {
+		if walkErr != nil {
+			if errors.Is(walkErr, fs.ErrPermission) || errors.Is(walkErr, fs.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if path == root {
 			return nil
 		}
 		if dupe.SkipFS(false, true, true, d) != nil {

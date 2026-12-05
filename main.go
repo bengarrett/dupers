@@ -24,6 +24,7 @@ import (
 	"github.com/bengarrett/dupers/pkg/tui"
 	"github.com/carlmjohnson/versioninfo"
 	"github.com/gookit/color"
+	bolt "go.etcd.io/bbolt"
 )
 
 var ErrCmd = errors.New("command is unknown")
@@ -49,74 +50,40 @@ func printf(w io.Writer, format string, a ...any) {
 	_, _ = fmt.Fprintf(w, format, a...)
 }
 
-func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint:nonamedreturns
-	const format = "database task error: %w"
+func withDB(open func() (*bolt.DB, error), fn func(*bolt.DB) error) error {
+	db, err := open()
+	if err != nil {
+		return err
+	}
+	runErr := fn(db)
+	if cErr := db.Close(); cErr != nil {
+		return errors.Join(runErr, fmt.Errorf("database task error: %w", cErr))
+	}
+	return runErr
+}
+
+func tasks(selection string, c *dupe.Config, f cmd.Flags) error {
 	switch selection {
 	case task.Dupe_:
-		db, openErr := database.OpenWrite()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Dupe(db, c, &f, flag.Args()...)
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return task.Dupe(db, c, &f, flag.Args()...)
+		})
 	case task.Search_:
-		db, openErr := database.OpenRead()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Search(db, &f, false, flag.Args()...)
+		return withDB(database.OpenRead, func(db *bolt.DB) error {
+			return task.Search(db, &f, false, flag.Args()...)
+		})
 	case task.TUI_:
-		db, openErr := database.OpenWrite()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return tui.Run(db, !color.Enable, version)
-	case
-		task.Backup_,
-		task.Database_, task.DB_,
-		task.Export_,
-		task.LS_:
-		db, openErr := database.OpenRead()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Database(db, c, flag.Args()...)
-	case
-		task.Clean_,
-		task.Import_,
-		task.MV_,
-		task.RM_,
-		task.Up_,
-		task.UpPlus_:
-		db, openErr := database.OpenWrite()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Database(db, c, flag.Args()...)
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return tui.Run(db, !color.Enable, version)
+		})
+	case task.Backup_, task.Database_, task.DB_, task.Export_, task.LS_:
+		return withDB(database.OpenRead, func(db *bolt.DB) error {
+			return task.Database(db, c, flag.Args()...)
+		})
+	case task.Clean_, task.Import_, task.MV_, task.RM_, task.Up_, task.UpPlus_:
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return task.Database(db, c, flag.Args()...)
+		})
 	default:
 		unknownExit(selection)
 	}

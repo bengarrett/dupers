@@ -73,12 +73,12 @@ func (m *Model) startAddBucketScan(archives bool) tea.Cmd {
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
-		cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
+		cfg := dupe.Config{Progress: progress, Quiet: true} //nolint:exhaustruct_v5
 		var walkErr error
 		if archives {
-			walkErr = cfg.WalkArchiver(db, dupe.Bucket(absTarget))
+			walkErr = cfg.WalkArchiverContext(ctx, db, dupe.Bucket(absTarget))
 		} else {
-			walkErr = cfg.WalkDir(db, dupe.Bucket(absTarget))
+			walkErr = cfg.WalkDirContext(ctx, db, dupe.Bucket(absTarget))
 		}
 		return updateDoneMsg{count: 1, archives: archives, err: walkErr}
 	})

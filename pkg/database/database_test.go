@@ -176,15 +176,19 @@ func TestCopyFile(t *testing.T) {
 	_, err = database.CopyFile("src", "")
 	be.Err(t, err, database.ErrNoDest)
 
-	src := filepath.Join(t.TempDir(), "src.txt")
-	dst := filepath.Join(t.TempDir(), "dst.txt")
-	be.Err(t, os.WriteFile(src, []byte("hello dupers"), mock.PrivateFile), nil)
+	tmp := t.TempDir()
+	root, err := os.OpenRoot(tmp)
+	be.Err(t, err, nil)
+	defer root.Close()
+	be.Err(t, root.WriteFile("src.txt", []byte("hello dupers"), mock.PrivateFile), nil)
 
+	src := filepath.Join(tmp, "src.txt")
+	dst := filepath.Join(tmp, "dst.txt")
 	n, err := database.CopyFile(src, dst)
 	be.Err(t, err, nil)
 	be.Equal(t, n, int64(12))
 
-	got, err := os.ReadFile(dst)
+	got, err := root.ReadFile("dst.txt")
 	be.Err(t, err, nil)
 	be.Equal(t, string(got), "hello dupers")
 }

@@ -923,7 +923,7 @@ func (m *Model) startBucketUpdate(archives bool) tea.Cmd {
 func runBucketUpdates(
 	ctx context.Context, db *bolt.DB, pending []bucketInfo, archives bool, progress *atomic.Int64,
 ) updateDoneMsg {
-	cfg := dupe.Config{Ctx: ctx, Progress: progress, Quiet: true}
+	cfg := dupe.Config{Progress: progress, Quiet: true} //nolint:exhaustruct_v5
 	updated := 0
 	for _, bk := range pending {
 		if ctx.Err() != nil {
@@ -931,9 +931,9 @@ func runBucketUpdates(
 		}
 		var err error
 		if archives {
-			err = cfg.WalkArchiver(db, dupe.Bucket(bk.name))
+			err = cfg.WalkArchiverContext(ctx, db, dupe.Bucket(bk.name))
 		} else {
-			err = cfg.WalkDir(db, dupe.Bucket(bk.name))
+			err = cfg.WalkDirContext(ctx, db, dupe.Bucket(bk.name))
 		}
 		if err != nil {
 			return updateDoneMsg{count: updated, archives: archives, err: err}

@@ -72,12 +72,11 @@ func printf(w io.Writer, format string, a ...any) {
 type Config struct {
 	parse.Scanner
 
-	Ctx      context.Context // Optional context for cancelling long-running scans.
-	Progress *atomic.Int64   // Optional counter incremented for each file processed.
-	Debug    bool            // Debug spams technobabble to stdout.
-	Quiet    bool            // Quiet the feedback sent to stdout.
-	Yes      bool            // Yes is assumed for all user questions and prompts.
-	Test     bool            // Test toggles the internal unit test mode.
+	Progress *atomic.Int64 // Optional counter incremented for each file processed.
+	Debug    bool          // Debug spams technobabble to stdout.
+	Quiet    bool          // Quiet the feedback sent to stdout.
+	Yes      bool          // Yes is assumed for all user questions and prompts.
+	Test     bool          // Test toggles the internal unit test mode.
 }
 
 // Debugger prints the string to stdout whenever Config.Debug is true.
@@ -430,6 +429,12 @@ func (c *Config) WalkDirs(db *bolt.DB) error {
 
 // WalkDir walks the named bucket directory for any new files to add their checksums to the database.
 func (c *Config) WalkDir(db *bolt.DB, bucket parse.Bucket) error {
+	return c.WalkDirContext(context.Background(), db, bucket)
+}
+
+// WalkDirContext walks the named bucket directory for any new files to add their checksums
+// to the database, stopping early if ctx is cancelled.
+func (c *Config) WalkDirContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
@@ -446,7 +451,7 @@ func (c *Config) WalkDir(db *bolt.DB, bucket parse.Bucket) error {
 		return err
 	}
 	// walk the root directory
-	return c.walkDir(db, root, skip)
+	return c.walkDir(ctx, db, root, skip)
 }
 
 // WalkSource walks the source directory or a file to collect the hashed content for a future comparison.
@@ -605,6 +610,12 @@ func Bucket(name string) parse.Bucket {
 // Any archived files supported by archiver will also have its content hashed.
 // Archives within archives are currently left unwalked.
 func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
+	return c.WalkArchiverContext(context.Background(), db, bucket)
+}
+
+// WalkArchiverContext walks the bucket directory saving the checksums of new files and
+// supported archive entries to the database, stopping early if ctx is cancelled.
+func (c *Config) WalkArchiverContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket) error {
 	if bucket == "" {
 		return ErrNoNamedBucket
 	}
@@ -624,8 +635,8 @@ func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
 	}
 	// walk the root directory of the bucket
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if c.Ctx != nil && c.Ctx.Err() != nil {
-			return c.Ctx.Err()
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
 		}
 		c.Debugger("walk file: " + path)
 		if err != nil {
@@ -645,8 +656,7 @@ func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
 		if c.Progress != nil {
 			c.Progress.Add(1)
 		}
-		err = c.readArchive(db, parse.Bucket(root), path)
-		if err != nil && !c.Quiet {
+		if err := c.readArchive(ctx, db, bucket, path); err != nil && !c.Quiet {
 			printer.StderrCR(err)
 		}
 		return nil
@@ -707,62 +717,64 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 
 // Read opens the named archive, hashes and saves the content to the bucket.
 func (c *Config) Read(db *bolt.DB, bucket parse.Bucket, name, mimeExt string) error {
+	return c.ReadContext(context.Background(), db, bucket, name, mimeExt)
+}
+
+// ReadContext opens the named archive, hashes and saves the content to the bucket,
+// using ctx for archive format identification and extraction cancellation.
+func (c *Config) ReadContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket, name, mimeExt string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
 	c.Debugger("read archiver: " + name)
 	// catch any archiver panics such as opening unsupported ZIP compression formats
 	defer c.readRecover(name)
-	cnt, lookup := 0, name
+	lookup := name
 	if mimeExt != "" {
 		lookup = mimeExt
 	}
 
-	// Open the archive file
-	root := filepath.Dir(name)
-	r, err := os.OpenRoot(root)
+	r, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
-		if !c.Quiet {
-			printer.StderrCR(err)
-		}
+		c.logErr(err)
 		return nil
 	}
-	defer func() {
-		_ = r.Close()
-	}()
+	defer func() { _ = r.Close() }()
+
 	file, err := r.Open(filepath.Base(name))
 	if err != nil {
-		if !c.Quiet {
-			printer.StderrCR(err)
-		}
+		c.logErr(err)
 		return nil
 	}
-	defer func() {
-		if err := file.Close(); err != nil && !c.Quiet {
-			printer.StderrCR(err)
-		}
-	}()
-	// Use the new archives API for format identification
-	ctx := context.Background()
+	defer func() { c.logErr(file.Close()) }()
+
 	format, reader, err := archives.Identify(ctx, lookup, file)
 	if err != nil {
-		if !c.Quiet {
-			printer.StderrCR(err)
-		}
+		c.logErr(err)
 		return nil
 	}
+	c.extractArchive(ctx, db, bucket, name, format, reader)
+	return nil
+}
 
-	// Check if the format supports extraction
+func (c *Config) logErr(err error) {
+	if err != nil && !c.Quiet {
+		printer.StderrCR(err)
+	}
+}
+
+func (c *Config) extractArchive(
+	ctx context.Context, db *bolt.DB, bucket parse.Bucket, name string, format archives.Format, reader io.Reader,
+) {
 	extractor, ok := format.(archives.Extractor)
 	if !ok {
 		if !c.Quiet {
 			color.Warn.Printf("Unsupported archive: '%s'\n", name)
 		}
-		return nil
+		return
 	}
-
-	// Extract and process files
-	err = extractor.Extract(ctx, reader, func(ctx context.Context, fileInfo archives.FileInfo) error {
+	cnt := 0
+	err := extractor.Extract(ctx, reader, func(_ context.Context, fileInfo archives.FileInfo) error {
 		if err := c.processArchiveFile(db, bucket, name, fileInfo); err != nil {
 			return err
 		}
@@ -772,11 +784,9 @@ func (c *Config) Read(db *bolt.DB, bucket parse.Bucket, name, mimeExt string) er
 	if err != nil && !c.Quiet {
 		printer.Stderr(err)
 	}
-
 	if cnt > 0 {
 		c.Debugger(fmt.Sprintf("read %d items within the archive", cnt))
 	}
-	return nil
 }
 
 // processArchiveFile processes an individual file from an archive.
@@ -824,14 +834,14 @@ func (c *Config) processArchiveFile(db *bolt.DB, bucket parse.Bucket, name strin
 	return nil
 }
 
-func (c *Config) walkDir(db *bolt.DB, root string, skip []string) error {
+func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
 	c.Debugger("walk directory: " + root)
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if c.Ctx != nil && c.Ctx.Err() != nil {
-			return c.Ctx.Err()
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if c.Debug {
 			s := "walk file"
@@ -1002,7 +1012,7 @@ func (c *Config) walkDebug(s string, err error) error {
 	return err
 }
 
-func (c *Config) readArchive(db *bolt.DB, bucket parse.Bucket, path string) error {
+func (c *Config) readArchive(ctx context.Context, db *bolt.DB, bucket parse.Bucket, path string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
@@ -1039,7 +1049,7 @@ func (c *Config) readArchive(db *bolt.DB, bucket parse.Bucket, path string) erro
 	case archive.Ext7z:
 		return c.Read7Zip(db, bucket, path)
 	default:
-		return c.Read(db, bucket, path, mimeExt)
+		return c.ReadContext(ctx, db, bucket, path, mimeExt)
 	}
 }
 
