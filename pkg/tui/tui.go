@@ -1516,6 +1516,8 @@ func (m *Model) viewSearch(b *strings.Builder) {
 		return m.styles.subtle.Render(label)
 	}
 	b.WriteString(m.styles.dbBadge.Render(badgeSearch))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Start typing a filename or path fragment to search."))
 	b.WriteString("\n")
 	b.WriteString(joinSep(
 		renderToggle(fmt.Sprintf("filename-only: %v", m.filenameOnly), m.filenameOnly),
@@ -1528,7 +1530,6 @@ func (m *Model) viewSearch(b *strings.Builder) {
 
 	switch {
 	case strings.TrimSpace(m.input.Value()) == "":
-		b.WriteString(m.styles.subtle.Render("  Start typing a filename or path fragment to search."))
 		b.WriteString("\n")
 	case len(m.results) == 0:
 		b.WriteString(m.styles.subtle.Render("  No matching files found."))
@@ -1568,9 +1569,9 @@ func (m *Model) viewSearch(b *strings.Builder) {
 func (m *Model) viewStats(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 	b.WriteString(m.styles.dbBadge.Render(badgeStatistics))
-	b.WriteString(" ")
-	b.WriteString(m.styles.info.Render("Database and application information."))
-	b.WriteString("\n\n")
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render("Database and application information."))
+	b.WriteString("\n")
 
 	dbPath := m.db.Path()
 	missingCount := 0
