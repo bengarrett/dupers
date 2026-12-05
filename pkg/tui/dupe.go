@@ -20,65 +20,69 @@ import (
 	bolt "go.etcd.io/bbolt"
 )
 
+// fsEntry represents a single file or subdirectory shown in a filesystem browser.
 type fsEntry struct {
 	name  string
 	isDir bool
 }
 
+// dupeMatch records a local file that shares its SHA-256 hash with an indexed file in the database.
 type dupeMatch struct {
 	source string
 	match  string
 	sum    [32]byte
 }
 
-type dupeScanDoneMsg struct {
+// dupeComplete carries the results of a background duplicate scan back to the TUI update loop.
+type dupeComplete struct {
 	matches []dupeMatch
 	scanned int
 	err     error
 }
 
-// scanDupes compares target (file or directory) against stored hashes in buckets (or all buckets if empty).
+// scanDupes compares target file or directory against stored hashes in buckets.
+// Returned are the matches, files scanned and error.
 func scanDupes(
 	ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64,
 ) ([]dupeMatch, int, error) {
-	absTarget, err := filepath.Abs(target)
+	root, err := filepath.Abs(target)
 	if err != nil {
 		return nil, 0, err
 	}
-	info, err := os.Stat(absTarget)
+	info, err := os.Stat(root)
 	if err != nil {
 		return nil, 0, err
 	}
-	compares, err := loadBucketHashes(db, buckets)
+	compares, err := hashes(db, buckets)
 	if err != nil {
 		return nil, 0, err
 	}
 
 	var matches []dupeMatch
 	scanned := 0
-	checkFile := func(path string) {
+	checkFile := func(name string) {
 		scanned++
 		if progress != nil {
 			progress.Add(1)
 		}
-		sum, err := parse.Read(path)
+		sum, err := parse.Read(name)
 		if err != nil || sum == ([32]byte{}) {
 			return
 		}
-		if matchPath, ok := compares[sum]; ok && matchPath != path {
+		if path, ok := compares[sum]; ok && path != name {
 			matches = append(matches, dupeMatch{
-				source: path,
-				match:  matchPath,
+				source: name,
+				match:  path,
 				sum:    sum,
 			})
 		}
 	}
 
 	if !info.IsDir() {
-		checkFile(absTarget)
+		checkFile(root)
 		return matches, scanned, nil
 	}
-	if err := walkDupeDir(ctx, absTarget, checkFile); err != nil {
+	if err := walkDupeDir(ctx, root, checkFile); err != nil {
 		return nil, scanned, err
 	}
 	sort.Slice(matches, func(i, j int) bool {
@@ -87,7 +91,7 @@ func scanDupes(
 	return matches, scanned, nil
 }
 
-func loadBucketHashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
+func hashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
 	if len(buckets) == 0 {
 		var err error
 		buckets, err = database.All(db)
@@ -137,7 +141,9 @@ func walkDupeDir(ctx context.Context, root string, checkFile func(string)) error
 	})
 }
 
-func (m *Model) loadDupeDir(dir string) {
+// readDupe reads the visible entries of the directory,
+// sorting directories before files, and resetting the Dupe browser view.
+func (m *Model) readDupe(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		m.errMsg = err.Error()
@@ -163,7 +169,7 @@ func (m *Model) loadDupeDir(dir string) {
 	m.dupeBrowseOffset = 0
 }
 
-func (m *Model) startDupeScan(target string) tea.Cmd {
+func (m *Model) scanDupe(dir string) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.dupeCancel = cancel
 	m.dupeScanning = true
@@ -172,12 +178,12 @@ func (m *Model) startDupeScan(target string) tea.Cmd {
 	m.errMsg = ""
 	m.statusMsg = ""
 	db := m.db
-	buckets := m.selectedBucketNames()
+	buckets := m.checkedBuckets()
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
 		start := time.Now()
-		matches, scanned, err := scanDupes(ctx, db, target, buckets, progress)
+		matches, scanned, err := scanDupes(ctx, db, dir, buckets, progress)
 		if err == nil {
 			if rem := minScanDisplay - time.Since(start); rem > 0 {
 				select {
@@ -187,11 +193,11 @@ func (m *Model) startDupeScan(target string) tea.Cmd {
 				}
 			}
 		}
-		return dupeScanDoneMsg{matches: matches, scanned: scanned, err: err}
+		return dupeComplete{matches: matches, scanned: scanned, err: err}
 	})
 }
 
-func (m *Model) selectedBucketNames() []string {
+func (m *Model) checkedBuckets() []string {
 	if len(m.selectedBuckets) == 0 {
 		return nil
 	}
@@ -242,7 +248,7 @@ func (m *Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.dupeViewing {
 		return m.updateDupeResults(msg)
 	}
-	return m.updateDupeBrowser(msg)
+	return m.updateDupeBrowse(msg)
 }
 
 func (m *Model) updateDupeResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -251,7 +257,7 @@ func (m *Model) updateDupeResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case "q":
+	case quit:
 		return m, tea.Quit
 	case left, "h":
 		m.dupeViewing = false
@@ -279,7 +285,7 @@ func (m *Model) updateDupeResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.statusMsg = ""
 	case "d", "delete":
 		if len(m.dupeMatches) > 0 {
-			m.confirmDupeDelete = true
+			m.okDupeDelete = true
 			m.errMsg = ""
 			m.statusMsg = ""
 		}
@@ -287,30 +293,30 @@ func (m *Model) updateDupeResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) updateDupeBrowser(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) updateDupeBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if scrollList(key, &m.dupeBrowseCursor, &m.dupeBrowseOffset, len(m.dupeEntries), m.listHeight()) {
 		return m, nil
 	}
 	switch key {
-	case "q":
+	case quit:
 		return m, tea.Quit
 	case left, backspace, "h":
-		m.dupeParentDir()
+		m.dupeParent()
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
-			m.loadDupeDir(home)
+			m.readDupe(home)
 		}
 	case "/":
-		m.loadDupeDir(string(filepath.Separator))
+		m.readDupe(string(filepath.Separator))
 	case enter, right, "l":
 		if len(m.dupeEntries) > 0 {
 			e := m.dupeEntries[m.dupeBrowseCursor]
 			target := filepath.Join(m.dupeDir, e.name)
 			if e.isDir {
-				m.loadDupeDir(target)
+				m.readDupe(target)
 			} else {
-				return m, m.startDupeScan(target)
+				return m, m.scanDupe(target)
 			}
 		}
 	case "d":
@@ -318,18 +324,18 @@ func (m *Model) updateDupeBrowser(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if len(m.dupeEntries) > 0 {
 			target = filepath.Join(m.dupeDir, m.dupeEntries[m.dupeBrowseCursor].name)
 		}
-		return m, m.startDupeScan(target)
+		return m, m.scanDupe(target)
 	}
 	return m, nil
 }
 
-func (m *Model) dupeParentDir() {
+func (m *Model) dupeParent() {
 	parent := filepath.Dir(m.dupeDir)
 	if parent == m.dupeDir {
 		return
 	}
 	prevName := filepath.Base(m.dupeDir)
-	m.loadDupeDir(parent)
+	m.readDupe(parent)
 	const half = 2
 	for i, e := range m.dupeEntries {
 		if e.name == prevName {
@@ -342,10 +348,10 @@ func (m *Model) dupeParentDir() {
 	}
 }
 
-func (m *Model) pendingDupeDeletes() []dupeMatch {
+func (m *Model) pendingDeletes() []dupeMatch {
 	if len(m.dupeSelected) == 0 {
-		if len(m.dupeMatches) == 0 {
-			return nil
+		if m.dupeCursor < 0 || m.dupeCursor >= len(m.dupeMatches) {
+			return []dupeMatch{}
 		}
 		return []dupeMatch{m.dupeMatches[m.dupeCursor]}
 	}
@@ -358,15 +364,15 @@ func (m *Model) pendingDupeDeletes() []dupeMatch {
 	return pending
 }
 
-func (m *Model) updateConfirmDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) doDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case ctrlc:
 		return m, tea.Quit
 	case "n", "N", esc, enter:
-		m.confirmDupeDelete = false
+		m.okDupeDelete = false
 		return m, nil
 	case "y", "Y":
-		pending := m.pendingDupeDeletes()
+		pending := m.pendingDeletes()
 		removed := 0
 		removedSet := make(map[string]bool)
 		for _, dm := range pending {
@@ -385,7 +391,7 @@ func (m *Model) updateConfirmDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 		m.dupeMatches = remaining
-		m.confirmDupeDelete = false
+		m.okDupeDelete = false
 		if len(m.dupeMatches) == 0 {
 			m.dupeViewing = false
 		}
@@ -405,20 +411,20 @@ func (m *Model) updateConfirmDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) renderDupe(b *strings.Builder) {
+func (m *Model) viewDupe(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 	scope := fmt.Sprintf("all %d buckets", len(m.buckets))
 	if len(m.selectedBuckets) > 0 {
 		scope = fmt.Sprintf("%d selected bucket(s)", len(m.selectedBuckets))
 	}
 	if m.dupeViewing {
-		m.renderDupeResults(b, maxRow, scope)
+		m.dupeResults(b, maxRow, scope)
 		return
 	}
-	m.renderDupeBrowser(b, maxRow, scope)
+	m.dupeBrowse(b, maxRow, scope)
 }
 
-func (m *Model) renderDupeResults(b *strings.Builder, maxRow int, scope string) {
+func (m *Model) dupeResults(b *strings.Builder, maxRow int, scope string) {
 	b.WriteString(m.styles.info.Render(
 		fmt.Sprintf("Duplicate matches (%d found in %d scanned files, checked against %s).",
 			len(m.dupeMatches), m.dupeScanned, scope)))
@@ -464,10 +470,11 @@ func (m *Model) renderDupeResults(b *strings.Builder, maxRow int, scope string) 
 		b.WriteString(m.styles.detail.Render(pathLabel + truncate(cur.source, maxRow-len(pathLabel))))
 		b.WriteString("\n")
 	}
-	b.WriteString(m.styles.subtle.Render(joinSep("unselect/back (esc)", "search (tab)", "quit (q, ctrl+c)")))
+	b.WriteString(m.styles.subtle.Render(
+		joinSep("unselect/back ("+esc+")", "search ("+tab+")", "quit ("+quit+", "+ctrlc+")")))
 }
 
-func (m *Model) renderDupeBrowser(b *strings.Builder, maxRow int, scope string) {
+func (m *Model) dupeBrowse(b *strings.Builder, maxRow int, scope string) {
 	fmt.Fprintf(b, "%s %s%s%s\n",
 		m.styles.badge.Render(badgeFilesystem),
 		m.styles.info.Render("Press "),
@@ -481,7 +488,7 @@ func (m *Model) renderDupeBrowser(b *strings.Builder, maxRow int, scope string) 
 		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)"))
 		b.WriteString("\n")
 	} else {
-		m.renderDupeEntries(b, maxRow)
+		m.viewDupes(b, maxRow)
 	}
 
 	b.WriteString("\n")
@@ -499,10 +506,10 @@ func (m *Model) renderDupeBrowser(b *strings.Builder, maxRow int, scope string) 
 		b.WriteString("\n")
 	}
 	b.WriteString(m.styles.subtle.Render(
-		joinSep("home (~)", "root (/)", "search (tab)", "quit (q, ctrl+c)")))
+		joinSep("home (~)", "root (/)", "search ("+tab+")", "quit ("+quit+", "+ctrlc+")")))
 }
 
-func (m *Model) renderDupeEntries(b *strings.Builder, maxRow int) {
+func (m *Model) viewDupes(b *strings.Builder, maxRow int) {
 	end := min(m.dupeBrowseOffset+m.listHeight(), len(m.dupeEntries))
 	const treePad = 7
 	for i := m.dupeBrowseOffset; i < end; i++ {
@@ -529,9 +536,9 @@ func (m *Model) renderDupeEntries(b *strings.Builder, maxRow int) {
 	}
 }
 
-func (m *Model) renderConfirmDupeDelete(b *strings.Builder) {
+func (m *Model) viewDupeDelete(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
-	pending := m.pendingDupeDeletes()
+	pending := m.pendingDeletes()
 
 	b.WriteString(m.styles.errStyle.Render(
 		fmt.Sprintf("WARNING: Permanently delete %d duplicate file(s) from disk?", len(pending))))
@@ -542,8 +549,7 @@ func (m *Model) renderConfirmDupeDelete(b *strings.Builder) {
 
 	const bulletPad = 4
 	limit := min(len(pending), m.listHeight())
-	for i := range limit {
-		dm := pending[i]
+	for _, dm := range pending[:limit] {
 		fmt.Fprintf(b, "  - %s\n", truncate(dm.source, maxRow-bulletPad))
 	}
 	if len(pending) > limit {

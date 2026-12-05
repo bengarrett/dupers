@@ -15,42 +15,42 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-func (m *Model) startAddBucket() {
-	m.addingBucket = true
+func (m *Model) bucketAdd() {
+	m.okAdd = true
 	m.errMsg = ""
 	m.statusMsg = ""
-	m.loadMoveDir(m.dupeDir)
+	m.move(m.dupeDir)
 }
 
-func (m *Model) updateAddBucket(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) doBucketAdd(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if scrollList(key, &m.moveCursor, &m.moveOffset, len(m.moveEntries), m.listHeight()) {
 		return m, nil
 	}
 	switch key {
-	case ctrlc, "q":
+	case ctrlc, quit:
 		return m, tea.Quit
 	case esc:
-		m.addingBucket = false
+		m.okAdd = false
 	case left, backspace, "h":
-		m.moveParentDir()
+		m.moveParent()
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
-			m.loadMoveDir(home)
+			m.move(home)
 		}
 	case "/":
-		m.loadMoveDir(string(filepath.Separator))
+		m.move(string(filepath.Separator))
 	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
-			m.loadMoveDir(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
+			m.move(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
 		}
 	case "a", "A":
-		return m, m.startAddBucketScan(key == "A")
+		return m, m.bucketScan(key == "A")
 	}
 	return m, nil
 }
 
-func (m *Model) startAddBucketScan(archives bool) tea.Cmd {
+func (m *Model) bucketScan(archives bool) tea.Cmd {
 	target := m.moveDir
 	if len(m.moveEntries) > 0 {
 		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
@@ -62,7 +62,7 @@ func (m *Model) startAddBucketScan(archives bool) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	m.updateCancel = cancel
-	m.addingBucket = false
+	m.okAdd = false
 	m.updating = true
 	m.updatingArchive = archives
 	m.opStart = time.Now()
@@ -84,7 +84,7 @@ func (m *Model) startAddBucketScan(archives bool) tea.Cmd {
 	})
 }
 
-func (m *Model) renderAddBucket(b *strings.Builder) {
+func (m *Model) viewAdd(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 	b.WriteString(m.styles.badge.Render(badgeAddBucket))
 	b.WriteString(" ")
@@ -102,7 +102,7 @@ func (m *Model) renderAddBucket(b *strings.Builder) {
 		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press a/A to add current directory)"))
 		b.WriteString("\n")
 	} else {
-		m.renderMoveEntries(b, maxRow)
+		m.viewMoves(b, maxRow)
 	}
 
 	b.WriteString("\n")
@@ -115,10 +115,11 @@ func (m *Model) renderAddBucket(b *strings.Builder) {
 	const folderLabel = "Folder: "
 	b.WriteString(m.styles.detail.Render(folderLabel + truncate(target, maxRow-len(folderLabel))))
 	b.WriteString("\n")
-	b.WriteString(m.styles.subtle.Render(joinSep("home (~)", "root (/)", "cancel (esc)", "quit (q, ctrl+c)")))
+	b.WriteString(m.styles.subtle.Render(
+		joinSep("home (~)", "root (/)", "cancel ("+esc+")", "quit ("+quit+", "+ctrlc+")")))
 }
 
-func (m *Model) renderMoveEntries(b *strings.Builder, maxRow int) {
+func (m *Model) viewMoves(b *strings.Builder, maxRow int) {
 	end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
 	const treePad = 7
 	for i := m.moveOffset; i < end; i++ {
@@ -144,22 +145,22 @@ func (m *Model) renderMoveEntries(b *strings.Builder, maxRow int) {
 	}
 }
 
-func (m *Model) startMoveBucket(src string) {
-	m.moveSource = src
+func (m *Model) moveBucket(path string) {
+	m.moveSource = path
 	m.moveTarget = ""
-	m.movingBucket = true
-	m.confirmMove = false
+	m.okMove = true
+	m.okDupeMove = false
 	m.errMsg = ""
 	m.statusMsg = ""
 
-	startDir := filepath.Dir(src)
-	if info, err := os.Stat(startDir); err != nil || !info.IsDir() {
-		startDir = m.dupeDir
+	dir := filepath.Dir(path)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		dir = m.dupeDir
 	}
-	m.loadMoveDir(startDir)
+	m.move(dir)
 }
 
-func (m *Model) loadMoveDir(dir string) {
+func (m *Model) move(dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		m.errMsg = err.Error()
@@ -182,27 +183,27 @@ func (m *Model) loadMoveDir(dir string) {
 	m.moveOffset = 0
 }
 
-func (m *Model) updateMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) doBucketMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := msg.String()
 	if scrollList(key, &m.moveCursor, &m.moveOffset, len(m.moveEntries), m.listHeight()) {
 		return m, nil
 	}
 	switch key {
-	case ctrlc, "q":
+	case ctrlc, quit:
 		return m, tea.Quit
 	case esc:
-		m.movingBucket = false
+		m.okMove = false
 	case left, backspace, "h":
-		m.moveParentDir()
+		m.moveParent()
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
-			m.loadMoveDir(home)
+			m.move(home)
 		}
 	case "/":
-		m.loadMoveDir(string(filepath.Separator))
+		m.move(string(filepath.Separator))
 	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
-			m.loadMoveDir(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
+			m.move(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
 		}
 	case "m":
 		target := m.moveDir
@@ -210,19 +211,19 @@ func (m *Model) updateMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
 		}
 		m.moveTarget = target
-		m.confirmMove = true
+		m.okDupeMove = true
 		m.errMsg = ""
 	}
 	return m, nil
 }
 
-func (m *Model) moveParentDir() {
+func (m *Model) moveParent() {
 	parent := filepath.Dir(m.moveDir)
 	if parent == m.moveDir {
 		return
 	}
 	prevName := filepath.Base(m.moveDir)
-	m.loadMoveDir(parent)
+	m.move(parent)
 	const half = 2
 	for i, e := range m.moveEntries {
 		if e.name == prevName {
@@ -235,28 +236,28 @@ func (m *Model) moveParentDir() {
 	}
 }
 
-func (m *Model) updateConfirmMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) doMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case ctrlc:
 		return m, tea.Quit
 	case "n", "N", esc, enter:
-		m.confirmMove = false
+		m.okDupeMove = false
 		return m, nil
 	case "y", "Y":
 		absTarget, err := database.Abs(m.moveTarget)
 		if err != nil {
 			m.errMsg = err.Error()
-			m.confirmMove = false
+			m.okDupeMove = false
 			return m, nil
 		}
 		if err := database.Rename(m.db, m.moveSource, absTarget); err != nil {
 			m.errMsg = err.Error()
-			m.confirmMove = false
+			m.okDupeMove = false
 			return m, nil
 		}
 		delete(m.selectedBuckets, m.moveSource)
-		m.confirmMove = false
-		m.movingBucket = false
+		m.okDupeMove = false
+		m.okMove = false
 		if err := m.loadBuckets(); err != nil {
 			m.errMsg = err.Error()
 		}
@@ -266,7 +267,7 @@ func (m *Model) updateConfirmMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m *Model) renderMove(b *strings.Builder) {
+func (m *Model) viewMove(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 	b.WriteString(m.styles.badge.Render(badgeMoveBucket))
 	b.WriteString(" ")
@@ -285,7 +286,7 @@ func (m *Model) renderMove(b *strings.Builder) {
 		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press m to use current directory)"))
 		b.WriteString("\n")
 	} else {
-		m.renderMoveEntries(b, maxRow)
+		m.viewMoves(b, maxRow)
 	}
 
 	b.WriteString("\n")
@@ -298,10 +299,11 @@ func (m *Model) renderMove(b *strings.Builder) {
 	const newLabel = "New: "
 	b.WriteString(m.styles.detail.Render(newLabel + truncate(target, maxRow-len(newLabel))))
 	b.WriteString("\n")
-	b.WriteString(m.styles.subtle.Render(joinSep("home (~)", "root (/)", "cancel (esc)", "quit (q, ctrl+c)")))
+	b.WriteString(m.styles.subtle.Render(
+		joinSep("home (~)", "root (/)", "cancel (esc)", "quit ("+quit+", "+ctrlc+")")))
 }
 
-func (m *Model) renderConfirmMove(b *strings.Builder) {
+func (m *Model) viewDupeMove(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 	b.WriteString(m.styles.info.Render("Confirm bucket rename"))
 	b.WriteString("\n")
