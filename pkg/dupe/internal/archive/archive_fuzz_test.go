@@ -2,11 +2,13 @@
 
 //go:build go1.18
 
-package archive
+package archive_test
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/bengarrett/dupers/pkg/dupe/internal/archive"
 )
 
 // FuzzExtension fuzz tests the file extension detection logic.
@@ -34,7 +36,7 @@ func FuzzExtension(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, filename string) {
 		// This should not panic
-		ext := Extension(filename)
+		ext := archive.Extension(filename)
 
 		if ext != "" && ext[0] != '.' && !strings.HasPrefix(ext, "application/") {
 			t.Fatalf("Extension should return an extension or MIME type, got: %q", ext)
@@ -65,7 +67,7 @@ func FuzzMIME(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, filename string) {
 		// This should not panic
-		mime := MIME(filename)
+		mime := archive.MIME(filename)
 
 		// MIME type should be a valid string (could be empty for unknown types)
 		// We just ensure it doesn't panic
@@ -91,7 +93,7 @@ func FuzzReadMIME(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, filename string) {
 		// This should not panic
-		mime, err := ReadMIME(filename)
+		mime, err := archive.ReadMIME(filename)
 		// We expect either a valid MIME type or an error, but not a panic
 		if err != nil {
 			// Some errors are expected (e.g., file not found)
