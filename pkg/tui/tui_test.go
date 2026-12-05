@@ -52,8 +52,9 @@ func TestLiveSearch(t *testing.T) {
 	m, err := tui.New(db, true)
 	be.Err(t, err, nil)
 
-	// Switch to Search tab
+	// Tab twice to reach 3: Search
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyTab})
 	for _, r := range "0vlLaUEvzAWP" {
 		updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
 	}
@@ -109,13 +110,12 @@ func TestDupeTab(t *testing.T) {
 	m, err := tui.New(db, true)
 	be.Err(t, err, nil)
 
-	// Tab twice to reach 3: Dupe
+	// Tab once to reach 2: Dupe
 	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
-	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyTab})
 	be.True(t, strings.Contains(updated.View(), "copy.txt"))
 
-	// Press 's' to scan highlighted copy.txt
-	updated, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	// Press 'd' to scan highlighted copy.txt
+	updated, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
 	be.True(t, cmd != nil)
 
 	// Execute the batch cmd to deliver dupeScanDoneMsg

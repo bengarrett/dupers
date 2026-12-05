@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bengarrett/dupers/pkg/database"
@@ -36,7 +37,7 @@ type dupeScanDoneMsg struct {
 }
 
 // scanDupes compares target (file or directory) against stored hashes in buckets (or all buckets if empty).
-func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string) ([]dupeMatch, int, error) {
+func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64) ([]dupeMatch, int, error) {
 	absTarget, err := filepath.Abs(target)
 	if err != nil {
 		return nil, 0, err
@@ -70,6 +71,9 @@ func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string
 	scanned := 0
 	checkFile := func(path string) {
 		scanned++
+		if progress != nil {
+			progress.Add(1)
+		}
 		sum, err := parse.Read(path)
 		if err != nil || sum == ([32]byte{}) {
 			return
@@ -149,14 +153,17 @@ func (m *Model) startDupeScan(target string) tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.dupeCancel = cancel
 	m.dupeScanning = true
+	m.opStart = time.Now()
+	m.opProgress = new(atomic.Int64)
 	m.errMsg = ""
 	m.statusMsg = ""
 	db := m.db
 	buckets := m.selectedBucketNames()
+	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
 		start := time.Now()
-		matches, scanned, err := scanDupes(ctx, db, target, buckets)
+		matches, scanned, err := scanDupes(ctx, db, target, buckets, progress)
 		if err == nil {
 			const minDisplay = 50 * time.Millisecond
 			if rem := minDisplay - time.Since(start); rem > 0 {
@@ -279,7 +286,17 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "left", "backspace", "h":
 		parent := filepath.Dir(m.dupeDir)
 		if parent != m.dupeDir {
+			prevName := filepath.Base(m.dupeDir)
 			m.loadDupeDir(parent)
+			for i, e := range m.dupeEntries {
+				if e.name == prevName {
+					m.dupeBrowseCursor = i
+					if i >= m.listHeight() {
+						m.dupeBrowseOffset = i - m.listHeight()/2
+					}
+					break
+				}
+			}
 		}
 	case "~":
 		if home, err := os.UserHomeDir(); err == nil {
@@ -297,7 +314,7 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, m.startDupeScan(target)
 			}
 		}
-	case "s":
+	case "d":
 		target := m.dupeDir
 		if len(m.dupeEntries) > 0 {
 			target = filepath.Join(m.dupeDir, m.dupeEntries[m.dupeBrowseCursor].name)
@@ -408,15 +425,17 @@ func (m Model) renderDupe(b *strings.Builder) {
 			b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
 			b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.source, maxRow-6)) + "\n")
 		}
-		b.WriteString(m.styles.subtle.Render("unselect/back (esc) | buckets (tab) | quit (q, ctrl+c)"))
+		b.WriteString(m.styles.subtle.Render("unselect/back (esc) | search (tab) | quit (q, ctrl+c)"))
 		return
 	}
 
-	b.WriteString(m.styles.info.Render("Press ") + m.styles.selected.Render("(s)") + m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)) + "\n")
+	b.WriteString(m.styles.badge.Render("FILESYSTEM") + " " +
+		m.styles.info.Render("Press ") + m.styles.selected.Render("(d)") +
+		m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)) + "\n")
 	b.WriteString(m.styles.subtle.Render("Directory: "+truncate(m.dupeDir, maxRow-11)) + "\n\n")
 
 	if len(m.dupeEntries) == 0 {
-		b.WriteString(m.styles.subtle.Render("  (empty directory - press s to scan this directory)") + "\n")
+		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)") + "\n")
 	} else {
 		end := min(m.dupeBrowseOffset+m.listHeight(), len(m.dupeEntries))
 		for i := m.dupeBrowseOffset; i < end; i++ {
@@ -428,6 +447,8 @@ func (m Model) renderDupe(b *strings.Builder) {
 			label := truncate(name, maxRow-4)
 			if i == m.dupeBrowseCursor {
 				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
+			} else if e.isDir {
+				b.WriteString("  " + m.styles.dir.Render(label) + "\n")
 			} else {
 				b.WriteString("  " + label + "\n")
 			}
@@ -440,7 +461,7 @@ func (m Model) renderDupe(b *strings.Builder) {
 		target := filepath.Join(m.dupeDir, e.name)
 		b.WriteString(m.styles.detail.Render("Target: "+truncate(target, maxRow-8)) + "\n")
 	}
-	b.WriteString(m.styles.subtle.Render("home (~) | root (/) | buckets (tab) | quit (q, ctrl+c)"))
+	b.WriteString(m.styles.subtle.Render("home (~) | root (/) | search (tab) | quit (q, ctrl+c)"))
 }
 
 func (m Model) renderConfirmDupeDelete(b *strings.Builder) {
