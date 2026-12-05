@@ -40,7 +40,7 @@ func TestBucketNavigation(t *testing.T) {
 	// Return to bucket list
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	view = updated.View()
-	be.True(t, strings.Contains(view, "enter: view items"))
+	be.True(t, strings.Contains(view, "space: select"))
 }
 
 func TestLiveSearch(t *testing.T) {

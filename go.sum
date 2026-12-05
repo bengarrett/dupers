@@ -1,3 +1,5 @@
+github.com/Defacto2/magicnumber v1.4.12 h1:gM1YBMjU1/deWWI+BlZaQ/nuLFfl1kc6Ytr5AjXv6MU=
+github.com/Defacto2/magicnumber v1.4.12/go.mod h1:6prBNMzNkTfiuOAzB4axiDiKVvNuG5umv5Q6m40itCk=
 github.com/STARRY-S/zip v0.2.3 h1:luE4dMvRPDOWQdeDdUxUoZkzUIpTccdKdhHHsQJ1fm4=
 github.com/STARRY-S/zip v0.2.3/go.mod h1:lqJ9JdeRipyOQJrYSOtpNAiaesFO6zVDsE8GIGFaoSk=
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=

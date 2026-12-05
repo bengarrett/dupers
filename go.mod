@@ -22,6 +22,7 @@ require (
 )
 
 require (
+	github.com/Defacto2/magicnumber v1.4.12 // indirect
 	github.com/STARRY-S/zip v0.2.3 // indirect
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/atotto/clipboard v0.1.4 // indirect
