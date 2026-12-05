@@ -36,6 +36,18 @@ type dupeScanDoneMsg struct {
 	err     error
 }
 
+const (
+	backspace = "backspace"
+	ctrlc     = "ctrl+c"
+	down      = "down"
+	enter     = "enter"
+	esc       = "esc"
+	left      = "left"
+	pgdown    = "pgdown"
+	pgup      = "pgup"
+	right     = "right"
+)
+
 // scanDupes compares target (file or directory) against stored hashes in buckets (or all buckets if empty).
 func scanDupes(ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64) ([]dupeMatch, int, error) {
 	absTarget, err := filepath.Abs(target)
@@ -196,10 +208,10 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch msg.String() {
 		case "q":
 			return m, tea.Quit
-		case "left", "h":
+		case left, "h":
 			m.dupeViewing = false
 			return m, nil
-		case "esc":
+		case esc:
 			if len(m.dupeSelected) > 0 {
 				m.dupeSelected = make(map[string]bool)
 				m.statusMsg = ""
@@ -235,17 +247,17 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					m.dupeOffset = m.dupeCursor
 				}
 			}
-		case "down", "j":
+		case down, "j":
 			if m.dupeCursor < len(m.dupeMatches)-1 {
 				m.dupeCursor++
 				if m.dupeCursor >= m.dupeOffset+m.listHeight() {
 					m.dupeOffset = m.dupeCursor - m.listHeight() + 1
 				}
 			}
-		case "pgup":
+		case pgup:
 			m.dupeCursor = max(0, m.dupeCursor-m.listHeight())
 			m.dupeOffset = min(m.dupeOffset, m.dupeCursor)
-		case "pgdown":
+		case pgdown:
 			if len(m.dupeMatches) > 0 {
 				m.dupeCursor = min(len(m.dupeMatches)-1, m.dupeCursor+m.listHeight())
 				if m.dupeCursor >= m.dupeOffset+m.listHeight() {
@@ -266,24 +278,24 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.dupeBrowseOffset = m.dupeBrowseCursor
 			}
 		}
-	case "down", "j":
+	case down, "j":
 		if m.dupeBrowseCursor < len(m.dupeEntries)-1 {
 			m.dupeBrowseCursor++
 			if m.dupeBrowseCursor >= m.dupeBrowseOffset+m.listHeight() {
 				m.dupeBrowseOffset = m.dupeBrowseCursor - m.listHeight() + 1
 			}
 		}
-	case "pgup":
+	case pgup:
 		m.dupeBrowseCursor = max(0, m.dupeBrowseCursor-m.listHeight())
 		m.dupeBrowseOffset = min(m.dupeBrowseOffset, m.dupeBrowseCursor)
-	case "pgdown":
+	case pgdown:
 		if len(m.dupeEntries) > 0 {
 			m.dupeBrowseCursor = min(len(m.dupeEntries)-1, m.dupeBrowseCursor+m.listHeight())
 			if m.dupeBrowseCursor >= m.dupeBrowseOffset+m.listHeight() {
 				m.dupeBrowseOffset = m.dupeBrowseCursor - m.listHeight() + 1
 			}
 		}
-	case "left", "backspace", "h":
+	case left, backspace, "h":
 		parent := filepath.Dir(m.dupeDir)
 		if parent != m.dupeDir {
 			prevName := filepath.Base(m.dupeDir)
@@ -304,7 +316,7 @@ func (m Model) updateDupe(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "/":
 		m.loadDupeDir(string(filepath.Separator))
-	case "enter", "right", "l":
+	case enter, right, "l":
 		if len(m.dupeEntries) > 0 {
 			e := m.dupeEntries[m.dupeBrowseCursor]
 			target := filepath.Join(m.dupeDir, e.name)
@@ -342,9 +354,9 @@ func (m Model) pendingDupeDeletes() []dupeMatch {
 
 func (m Model) updateConfirmDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
-	case "ctrl+c":
+	case ctrlc:
 		return m, tea.Quit
-	case "n", "N", "esc", "enter":
+	case "n", "N", esc, enter:
 		m.confirmDupeDelete = false
 		return m, nil
 	case "y", "Y":
@@ -395,8 +407,13 @@ func (m Model) renderDupe(b *strings.Builder) {
 	}
 
 	if m.dupeViewing {
-		b.WriteString(m.styles.info.Render(fmt.Sprintf("Duplicate matches (%d found in %d scanned files, checked against %s).", len(m.dupeMatches), m.dupeScanned, scope)) + "\n")
-		b.WriteString(m.styles.subtle.Render("Press Space to select, a to select all, Esc to unselect/back, or d to delete files from disk.") + "\n\n")
+		b.WriteString(m.styles.info.Render(
+			fmt.Sprintf("Duplicate matches (%d found in %d scanned files, checked against %s).",
+				len(m.dupeMatches), m.dupeScanned, scope)))
+		b.WriteString("\n")
+		b.WriteString(m.styles.subtle.Render(
+			"Press Space to select, a to select all, Esc to unselect/back, or d to delete files from disk."))
+		b.WriteString("\n\n")
 
 		end := min(m.dupeOffset+m.listHeight(), len(m.dupeMatches))
 		for i := m.dupeOffset; i < end; i++ {
@@ -409,11 +426,14 @@ func (m Model) renderDupe(b *strings.Builder) {
 			if i == m.dupeCursor {
 				b.WriteString(m.styles.selected.Render("▸") + " " + dot + " " + m.styles.selected.Render(label) + "\n")
 			} else {
-				b.WriteString("  " + dot + " " + label + "\n")
+				b.WriteString("  " + dot + " " + label)
+				b.WriteString("\n")
 			}
 		}
 
-		b.WriteString("\n" + m.divider() + "\n")
+		b.WriteString("\n")
+		b.WriteString(m.divider())
+		b.WriteString("\n")
 		if len(m.dupeMatches) > 0 {
 			cur := m.dupeMatches[m.dupeCursor]
 			selInfo := ""
@@ -431,11 +451,14 @@ func (m Model) renderDupe(b *strings.Builder) {
 
 	b.WriteString(m.styles.badge.Render("FILESYSTEM") + " " +
 		m.styles.info.Render("Press ") + m.styles.selected.Render("(d)") +
-		m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)) + "\n")
-	b.WriteString(m.styles.info.Render("Directory: "+truncate(m.dupeDir, maxRow-11)) + "\n\n")
+		m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)))
+	b.WriteString("\n")
+	b.WriteString(m.styles.info.Render("Directory: " + truncate(m.dupeDir, maxRow-11)))
+	b.WriteString("\n\n")
 
 	if len(m.dupeEntries) == 0 {
-		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)") + "\n")
+		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)"))
+		b.WriteString("\n")
 	} else {
 		end := min(m.dupeBrowseOffset+m.listHeight(), len(m.dupeEntries))
 		for i := m.dupeBrowseOffset; i < end; i++ {
@@ -450,7 +473,10 @@ func (m Model) renderDupe(b *strings.Builder) {
 			}
 			label := truncate(name, maxRow-7)
 			if i == m.dupeBrowseCursor {
-				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
+				b.WriteString(m.styles.selected.Render("▸") +
+					" " + m.styles.subtle.Render(branch) +
+					" " + m.styles.selected.Render(label))
+				b.WriteString("\n")
 			} else if e.isDir {
 				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
 			} else {
@@ -459,35 +485,51 @@ func (m Model) renderDupe(b *strings.Builder) {
 		}
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
 	if len(m.dupeEntries) > 0 {
 		e := m.dupeEntries[m.dupeBrowseCursor]
 		target := filepath.Join(m.dupeDir, e.name)
 		if !e.isDir {
-			b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
+			b.WriteString(m.styles.info.Render(m.diskLine()))
+			b.WriteString("\n")
 		}
-		b.WriteString(m.styles.detail.Render("Target: "+truncate(target, maxRow-8)) + "\n")
+		b.WriteString(m.styles.detail.Render("Target: " + truncate(target, maxRow-8)))
+		b.WriteString("\n")
 	}
 	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • search (tab) • quit (q, ctrl+c)"))
 }
 
 func (m Model) renderConfirmDupeDelete(b *strings.Builder) {
-	maxRow := max(20, m.width-4)
+	const x = 20
+	const pad = 4
+	maxRow := max(x, m.width-pad)
 	pending := m.pendingDupeDeletes()
 
-	b.WriteString(m.styles.errStyle.Render(fmt.Sprintf("WARNING: Permanently delete %d duplicate file(s) from disk?", len(pending))) + "\n")
-	b.WriteString(m.styles.subtle.Render("These files will be permanently removed from your filesystem.") + "\n\n")
+	b.WriteString(m.styles.errStyle.Render(
+		fmt.Sprintf("WARNING: Permanently delete %d duplicate file(s) from disk?", len(pending))))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(
+		"These files will be permanently removed from your filesystem."))
+	b.WriteString("\n\n")
 
 	limit := min(len(pending), m.listHeight())
 	for i := range limit {
 		dm := pending[i]
-		b.WriteString(fmt.Sprintf("  - %s\n", truncate(dm.source, maxRow-4)))
+		fmt.Fprintf(b, "  - %s\n", truncate(dm.source, maxRow-pad))
 	}
 	if len(pending) > limit {
-		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("  ... and %d more file(s)\n", len(pending)-limit)))
+		b.WriteString(m.styles.subtle.Render(
+			fmt.Sprintf("  ... and %d more file(s)\n", len(pending)-limit)))
 	}
 
-	b.WriteString("\n" + m.divider() + "\n")
-	b.WriteString(m.styles.detail.Render("Permanently delete these files from disk? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
+	b.WriteString("\n")
+	b.WriteString(m.divider())
+	b.WriteString("\n")
+	b.WriteString(m.styles.detail.Render(
+		"Permanently delete these files from disk? [y/N]"))
+	b.WriteString("\n")
+	b.WriteString(m.styles.subtle.Render(
+		"confirm (y) • cancel (n, esc, enter)"))
 }
