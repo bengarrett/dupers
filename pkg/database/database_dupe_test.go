@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/bengarrett/dupers/internal/mock"
 	"github.com/bengarrett/dupers/pkg/database"
 	"go.etcd.io/bbolt"
 )
@@ -17,10 +18,7 @@ const (
 // TestDupeCommand tests the dupe command functionality.
 func TestDupeCommand(t *testing.T) {
 	// Setup test database
-	db, err := database.OpenWrite()
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, _ := mock.Database(t)
 	defer db.Close()
 
 	// Create temporary directories for test buckets
@@ -59,7 +57,7 @@ func TestDupeCommand(t *testing.T) {
 	}
 
 	// Add files to database (simulating what the up command does)
-	err = db.Update(func(tx *bbolt.Tx) error {
+	err := db.Update(func(tx *bbolt.Tx) error {
 		bucket, err := tx.CreateBucket([]byte(lookupBucket))
 		if err != nil {
 			return err
@@ -117,10 +115,7 @@ func TestDupeCommand(t *testing.T) {
 // TestDupeFast tests the dupe command with -fast flag.
 func TestDupeFast(t *testing.T) {
 	// Setup test database
-	db, err := database.OpenWrite()
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, _ := mock.Database(t)
 	defer db.Close()
 
 	// Create temporary directory for test bucket
@@ -150,7 +145,7 @@ func TestDupeFast(t *testing.T) {
 	}
 
 	// Add files to database (simulating what the up command does)
-	err = db.Update(func(tx *bbolt.Tx) error {
+	err := db.Update(func(tx *bbolt.Tx) error {
 		bucket, err := tx.CreateBucket([]byte(testBucket))
 		if err != nil {
 			return err
@@ -188,10 +183,7 @@ func TestDupeFast(t *testing.T) {
 // TestDupeMultipleBuckets tests duplicate detection across multiple buckets.
 func TestDupeMultipleBuckets(t *testing.T) {
 	// Setup test database
-	db, err := database.OpenWrite()
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, _ := mock.Database(t)
 	defer db.Close()
 
 	// Create temporary directories for multiple test buckets
@@ -233,7 +225,7 @@ func TestDupeMultipleBuckets(t *testing.T) {
 	}
 
 	// Add files to database (simulating what the up command does)
-	err = db.Update(func(tx *bbolt.Tx) error {
+	err := db.Update(func(tx *bbolt.Tx) error {
 		bucket, err := tx.CreateBucket([]byte(bucket1))
 		if err != nil {
 			return err

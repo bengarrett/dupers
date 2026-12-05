@@ -52,15 +52,14 @@ func TestNamedDB(t *testing.T) {
 	// create an empty db for more tests
 	path := mock.Create(t)
 	be.True(t, path != "")
-	stat, err = os.Stat(file)
+	stat, err = os.Stat(path)
 	be.Equal(t, err, nil)
 	be.True(t, stat != nil)
 }
 
 func TestDatabase(t *testing.T) {
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	p, s := db.Path(), db.String()
 	be.True(t, p != "")
 	be.True(t, s != "")
@@ -68,7 +67,6 @@ func TestDatabase(t *testing.T) {
 
 func TestOpen(t *testing.T) {
 	path := mock.Create(t)
-	defer os.Remove(path)
 	db, _ := mock.Open(t, path)
 	defer db.Close()
 	p, s := db.Path(), db.String()

@@ -223,21 +223,21 @@ func (batch Lists) iterate(db *bolt.DB, name Bucket, imported, total int) (int, 
 	if db == nil {
 		return 0, bberr.ErrDatabaseNotOpen
 	}
-	for path, sum := range batch {
-		if err := db.Update(func(tx *bolt.Tx) error {
-			b, err := tx.CreateBucketIfNotExists([]byte(name))
-			if err != nil {
-				return err
-			}
+	if err := db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucketIfNotExists([]byte(name))
+		if err != nil {
+			return err
+		}
+		for path, sum := range batch {
 			_, _ = fmt.Fprint(os.Stdout, printer.Status(imported, total, printer.Read))
 			if err := b.Put([]byte(string(path)), sum[:]); err != nil {
 				return err
 			}
 			imported++
-			return nil
-		}); err != nil {
-			return 0, err
 		}
+		return nil
+	}); err != nil {
+		return 0, err
 	}
 	return imported, nil
 }

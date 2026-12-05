@@ -118,7 +118,7 @@ func Check() (int64, error) {
 	}
 	if i.Size() == 0 {
 		printer.StderrCR(ErrZeroByte)
-		s := "This error occures when dupers cannot save any data to the file system."
+		s := "This error occurs when dupers cannot save any data to the file system."
 		printf(w, "\n%s\nThe database is located at: %s\n", s, path)
 		return 0, ErrZeroByte // 1
 	}
@@ -367,6 +367,12 @@ func Compact(db *bolt.DB, debug bool) (err error) { //nolint:funlen
 	}
 
 	path := db.Path()
+	if err := target.Close(); err != nil {
+		return fmt.Errorf("target database: %w", ErrClose)
+	}
+	if err := db.Close(); err != nil {
+		return fmt.Errorf("compact database: %w", ErrClose)
+	}
 	i, err := CopyFile(f.Name(), path)
 	if err != nil {
 		return err
@@ -606,7 +612,7 @@ func safesize(i int64) uint64 {
 
 func writable(db *bolt.DB, w *tabwriter.Writer) *tabwriter.Writer {
 	ro := color.Green.Sprint("OK")
-	if writable := db.IsReadOnly(); !writable {
+	if db.IsReadOnly() {
 		ro = color.Danger.Sprint("NO")
 	}
 	printf(w, "\tWritable:\t%s", ro)

@@ -216,6 +216,8 @@ func AskYN(question string, alwaysYes bool, recommend YN) bool {
 		return true
 	}
 	for {
+		// Create a new reader each iteration so leftover bytes (like Enter after
+		// an invalid key) are discarded instead of triggering the default choice.
 		r := bufio.NewReader(os.Stdin)
 		b, err := r.ReadByte()
 		if err != nil {
@@ -277,7 +279,7 @@ func Prompt(question string) string {
 		if s != "" {
 			// remove the Enter key newline from the string
 			// as this character will break directory and filepaths
-			return strings.TrimSuffix(s, "\n")
+			return strings.TrimRight(s, "\r\n")
 		}
 	}
 }

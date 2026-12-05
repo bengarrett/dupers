@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,11 +33,11 @@ const (
 )
 
 var (
-	ErrBucket    = errors.New("mock bucket number does not exist")
-	ErrExport    = errors.New("mock export number does not exist")
-	ErrExtension = errors.New("mock file for extension does not exist")
-	ErrItem      = errors.New("mock item number does not exist")
-	ErrLockedDB  = errors.New("mock database is locked by the Windows filesystem")
+	ErrBucket    = errors.New("mock: bucket number does not exist")
+	ErrExport    = errors.New("mock: export number does not exist")
+	ErrExtension = errors.New("mock: file for extension does not exist")
+	ErrItem      = errors.New("mock: item number does not exist")
+	ErrLockedDB  = errors.New("mock: database is locked by the windows file system")
 	ErrNoRoot    = errors.New("could not determine the root directory")
 )
 
@@ -116,7 +115,7 @@ func Bucket(t *testing.T, i int) (string, error) {
 	path := filepath.Join(RootDir(t), test, name)
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		t.Errorf("%s: %e", msg, err)
+		t.Errorf("%s: %v", msg, err)
 	}
 	if runtime.GOOS == win {
 		abs = strings.ToLower(abs)
@@ -136,7 +135,7 @@ func Export(t *testing.T, i int) string {
 	path := filepath.Join(RootDir(t), test, name)
 	abs, err := filepath.Abs(path)
 	if err != nil {
-		t.Errorf("%s: %s", msg, ErrItem)
+		t.Errorf("%s: %v", msg, err)
 	}
 	return abs
 }
@@ -190,7 +189,7 @@ func NamedDB(t *testing.T) string {
 	f, err := os.CreateTemp(path, filename)
 	if err != nil {
 		const format = "%s create temp using %q: %s"
-		t.Errorf(format, msg, filename, err)
+		t.Fatalf(format, msg, filename, err)
 	}
 	defer func() {
 		_ = f.Close()
@@ -208,7 +207,7 @@ func Create(t *testing.T) string {
 	path := NamedDB(t)
 	db, err := bolt.Open(path, PrivateFile, nil)
 	if err != nil {
-		t.Errorf("%s: %s", err, msg)
+		t.Fatalf("%s: %s", err, msg)
 	}
 	defer func() { _ = db.Close() }()
 	err = db.Update(func(tx *bolt.Tx) error {
@@ -235,7 +234,7 @@ func Create(t *testing.T) string {
 		}
 		_, err = tx.CreateBucket([]byte(b2))
 		if err != nil {
-			return fmt.Errorf(format, err, b1)
+			return fmt.Errorf(format, err, b2)
 		}
 		for i := range sources() {
 			item := Item(t, i)
@@ -297,23 +296,21 @@ func Mirror(t *testing.T) string {
 	}
 	tmpDir := t.TempDir()
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
 		if path == root {
 			return nil
 		}
 		dest := filepath.Join(tmpDir, strings.Replace(path, root, "", 1))
 		if d.IsDir() {
-			if err1 := os.MkdirAll(dest, dirAllAccess); err1 != nil {
-				log.Println(err1)
-			}
-			return nil
+			return os.MkdirAll(dest, dirAllAccess)
 		}
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		if _, err2 := database.CopyFile(path, dest); err2 != nil {
-			log.Println(err2)
-		}
-		return nil
+		_, err = database.CopyFile(path, dest)
+		return err
 	})
 	if err != nil {
 		t.Errorf(format, err)
@@ -354,8 +351,7 @@ func SensenTmp(t *testing.T, path string) int64 {
 	dest := ""
 	for n < 25 {
 		n++
-		const format = "mock-dir-%d"
-		name := filepath.Join(path, fmt.Sprintf(format, n))
+		name := filepath.Join(path, fmt.Sprintf("mock-dir-%d", n))
 		if err := os.MkdirAll(name, PrivateDir); err != nil {
 			t.Errorf(format, err)
 		}
