@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/bengarrett/dupers/internal/mock"
+	"github.com/bengarrett/dupers/pkg/config"
 	"github.com/bengarrett/dupers/pkg/tui"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nalgeon/be"
@@ -140,4 +141,35 @@ func TestDupeTab(t *testing.T) {
 	be.True(t, strings.Contains(updated.View(), "Deleted 1 duplicate file from disk."))
 	_, statErr := root.Stat("copy.txt")
 	be.True(t, os.IsNotExist(statErr))
+}
+
+func TestStatsConfigToggle(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	db, _ := mock.Database(t)
+	defer db.Close()
+
+	m, err := tui.New(db, true)
+	be.Err(t, err, nil)
+
+	// Switch to F4: Stats
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyF4})
+	be.True(t, strings.Contains(updated.View(), "Configuration"))
+	be.Equal(t, config.Load().DefaultTUI, false)
+	be.Equal(t, config.Load().FastDupe, true)
+
+	// Space does nothing while Configuration is not highlighted
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeySpace})
+	be.Equal(t, config.Load().DefaultTUI, false)
+
+	// Highlight first option with Down, then toggle default TUI on with Space
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeySpace})
+	be.Equal(t, config.Load().DefaultTUI, true)
+	be.True(t, strings.Contains(updated.View(), "launch the TUI by default"))
+
+	// Move to second option with Down, toggle fast dupe off with Enter
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	be.Equal(t, config.Load().FastDupe, false)
+	be.True(t, strings.Contains(updated.View(), "refresh buckets before comparing"))
 }

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/Defacto2/magicnumber"
+	"github.com/bengarrett/dupers/pkg/config"
 	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/bengarrett/dupers/pkg/dupe"
 	"github.com/carlmjohnson/versioninfo"
@@ -298,15 +299,17 @@ type Model struct {
 	dupeState
 	inspectState
 
-	db        *bolt.DB
-	version   string
-	styles    styles
-	display   screen
-	width     int
-	height    int
-	errMsg    string
-	warnMsg   string
-	statusMsg string
+	db          *bolt.DB
+	version     string
+	styles      styles
+	display     screen
+	width       int
+	height      int
+	settings    config.Settings
+	statsCursor int
+	errMsg      string
+	warnMsg     string
+	statusMsg   string
 }
 
 // New returns a new Model using the given bolt database.
@@ -336,6 +339,8 @@ func New(db *bolt.DB, mono bool) (*Model, error) {
 		display:         tabBuckets,
 		width:           defaultWidth,
 		height:          defaultHeight,
+		settings:        config.Load(),
+		statsCursor:     -1,
 		selectedBuckets: make(map[string]bool),
 		input:           ti,
 		dupeSelected:    make(map[string]bool),
@@ -744,10 +749,7 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case tabDupe:
 		updated, cmd = m.updateDupe(msg)
 	case tabStats:
-		if msg.String() == quit {
-			return m, tea.Quit
-		}
-		return m, nil
+		return m.updateStats(msg)
 	}
 	if um, ok := updated.(*Model); ok {
 		if ic := um.inspectSelected(); ic != nil {
@@ -1505,7 +1507,7 @@ func (m *Model) viewDelete(b *strings.Builder) {
 	b.WriteString(m.styles.subtle.Render(joinSep("confirm (y)", "cancel (n, esc, "+enter+")")))
 }
 
-func (m *Model) viewSearch(b *strings.Builder) {
+func (m *Model) viewSearch(b *strings.Builder) { //nolint:funlen
 	maxRow := m.maxRowWidth()
 
 	active := m.styles.info.Bold(true)
@@ -1566,11 +1568,72 @@ func (m *Model) viewSearch(b *strings.Builder) {
 		joinSep("clear ("+esc+")", "filename (ctrl+n)", "exact (ctrl+e)", "stats ("+tab+")", "quit ("+ctrlc+")")))
 }
 
-func (m *Model) viewStats(b *strings.Builder) {
+func (m *Model) updateStats(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	const numOptions = 2
+	switch msg.String() {
+	case quit:
+		return m, tea.Quit
+	case esc:
+		m.statsCursor = -1
+	case "up", "k":
+		if m.statsCursor <= 0 {
+			m.statsCursor = numOptions - 1
+		} else {
+			m.statsCursor--
+		}
+	case "down", "j":
+		if m.statsCursor < 0 || m.statsCursor >= numOptions-1 {
+			m.statsCursor = 0
+		} else {
+			m.statsCursor++
+		}
+	case " ", enter:
+		m.toggleStatsOption()
+	}
+	return m, nil
+}
+
+func (m *Model) toggleStatsOption() {
+	if m.statsCursor < 0 {
+		return
+	}
+	next := m.settings
+	var status string
+	switch m.statsCursor {
+	case 0:
+		next.DefaultTUI = !next.DefaultTUI
+		if next.DefaultTUI {
+			status = "Saved: dupers will launch the TUI by default."
+		} else {
+			status = "Saved: dupers will show help by default."
+		}
+	case 1:
+		next.FastDupe = !next.FastDupe
+		if next.FastDupe {
+			status = "Saved: dupe scans will use -fast lookup by default."
+		} else {
+			status = "Saved: dupe scans will refresh buckets before comparing."
+		}
+	default:
+		return
+	}
+	if err := config.Save(next); err != nil {
+		m.errMsg = err.Error()
+		m.statusMsg = ""
+		return
+	}
+	m.settings = next
+	m.errMsg = ""
+	m.statusMsg = status
+}
+
+func (m *Model) viewStats(b *strings.Builder) { //nolint:funlen
 	maxRow := m.maxRowWidth()
 	b.WriteString(m.styles.dbBadge.Render(badgeStatistics))
+	b.WriteString(" ")
+	b.WriteString(m.styles.info.Render("Database and application information."))
 	b.WriteString("\n")
-	b.WriteString(m.styles.subtle.Render("Database and application information."))
+	b.WriteString(m.styles.subtle.Render("Press Up/Down to select a configuration, and Space to change."))
 	b.WriteString("\n")
 
 	dbPath := m.db.Path()
@@ -1611,10 +1674,32 @@ func (m *Model) viewStats(b *strings.Builder) {
 	fmt.Fprintf(b, "  Platform:  %s/%s\n", runtime.GOOS, runtime.GOARCH)
 	fmt.Fprintf(b, "  Go:        %s\n", strings.Replace(runtime.Version(), "go", "v", 1))
 	const pathLabel = "  Path:      "
-	fmt.Fprintf(b, "%s%s\n", pathLabel, truncate(exe, maxRow-len(pathLabel)))
+	fmt.Fprintf(b, "%s%s\n\n", pathLabel, truncate(exe, maxRow-len(pathLabel)))
+
+	b.WriteString(m.styles.title.Render("Configuration"))
+	b.WriteString("\n")
+	m.viewConfigRow(b, 0, m.settings.DefaultTUI,
+		"Launch TUI by default when running dupers with no arguments")
+	m.viewConfigRow(b, 1, m.settings.FastDupe,
+		"Use -fast lookup by default for dupe scans")
 	b.WriteString("\n")
 	b.WriteString(m.divider())
 	b.WriteString("\n")
 	b.WriteString(m.styles.subtle.Render(
-		joinSep("buckets ("+tab+")", "quit ("+quit+", "+ctrlc+")")))
+		joinSep("toggle (space)", "buckets ("+tab+")", "quit ("+quit+", "+ctrlc+")")))
+}
+
+func (m *Model) viewConfigRow(b *strings.Builder, idx int, enabled bool, label string) {
+	dot := m.styles.subtle.Render(uncheck)
+	if enabled {
+		dot = m.styles.detail.Render(checked)
+	}
+	if m.statsCursor == idx {
+		fmt.Fprintf(b, "%s %s %s\n",
+			m.styles.selected.Render(cursor),
+			dot,
+			m.styles.selected.Render(label))
+		return
+	}
+	fmt.Fprintf(b, "  %s %s\n", dot, m.styles.info.Render(label))
 }

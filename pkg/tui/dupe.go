@@ -41,9 +41,10 @@ type dupeComplete struct {
 }
 
 // scanDupes compares target file or directory against stored hashes in buckets.
+// When fast is false, target buckets are refreshed from disk before comparing.
 // Returned are the matches, files scanned and error.
 func scanDupes(
-	ctx context.Context, db *bolt.DB, target string, buckets []string, progress *atomic.Int64,
+	ctx context.Context, db *bolt.DB, target string, buckets []string, fast bool, progress *atomic.Int64,
 ) ([]dupeMatch, int, error) {
 	root, err := filepath.Abs(target)
 	if err != nil {
@@ -52,6 +53,11 @@ func scanDupes(
 	info, err := os.Stat(root)
 	if err != nil {
 		return nil, 0, err
+	}
+	if !fast {
+		if err := refreshBuckets(ctx, db, buckets, progress); err != nil {
+			return nil, 0, err
+		}
 	}
 	compares, err := hashes(db, buckets)
 	if err != nil {
@@ -89,6 +95,32 @@ func scanDupes(
 		return matches[i].source < matches[j].source
 	})
 	return matches, scanned, nil
+}
+
+func refreshBuckets(ctx context.Context, db *bolt.DB, buckets []string, progress *atomic.Int64) error {
+	if len(buckets) == 0 {
+		var err error
+		buckets, err = database.All(db)
+		if err != nil {
+			return err
+		}
+	}
+	cfg := dupe.Config{ //nolint:exhaustruct_v5
+		Progress: progress,
+		Debug:    false,
+		Quiet:    true,
+		Yes:      false,
+		Test:     false,
+	}
+	for _, b := range buckets {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := cfg.WalkDirContext(ctx, db, dupe.Bucket(b)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func hashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
@@ -179,11 +211,12 @@ func (m *Model) scanDupe(dir string) tea.Cmd {
 	m.statusMsg = ""
 	db := m.db
 	buckets := m.checkedBuckets()
+	fast := m.settings.FastDupe
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
 		start := time.Now()
-		matches, scanned, err := scanDupes(ctx, db, dir, buckets, progress)
+		matches, scanned, err := scanDupes(ctx, db, dir, buckets, fast, progress)
 		if err == nil {
 			if rem := minScanDisplay - time.Since(start); rem > 0 {
 				select {

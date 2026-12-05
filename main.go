@@ -19,6 +19,7 @@ import (
 	"github.com/bengarrett/dupers/internal/printer"
 	"github.com/bengarrett/dupers/pkg/cmd"
 	"github.com/bengarrett/dupers/pkg/cmd/task"
+	"github.com/bengarrett/dupers/pkg/config"
 	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/bengarrett/dupers/pkg/dupe"
 	"github.com/bengarrett/dupers/pkg/tui"
@@ -123,7 +124,13 @@ func main() {
 		printer.ErrFatal(err)
 	}
 
-	selection := strings.ToLower(flag.Args()[0])
+	selection := task.TUI_
+	if len(flag.Args()) > 0 {
+		selection = strings.ToLower(flag.Args()[0])
+	}
+	if selection == task.Dupe_ && !flagPassed(cmd.Fast_) && config.Load().FastDupe {
+		*flg.Lookup = true
+	}
 	cfg.Debugger("command selection: " + selection)
 	if err := tasks(selection, &cfg, flg); err != nil {
 		if errors.Is(err, database.ErrNotFound) {
@@ -152,6 +159,16 @@ func unknownExit(s string) {
 }
 
 // taskHelpVer returns the help or version options.
+func flagPassed(name string) bool {
+	found := false
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
 func taskHelpVer(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 	noArgs := len(flag.Args()) == 0
 	if *f.Version && *f.Debug {
@@ -178,8 +195,11 @@ func taskHelpVer(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 	if *a.Version || *f.Version {
 		return about(*f.Quiet), nil
 	}
-	// no commands or arguments, then always return help
+	// no commands or arguments: launch TUI if configured, otherwise show help
 	if noArgs {
+		if config.Load().DefaultTUI {
+			return "", nil
+		}
 		return task.Help(), nil
 	}
 	return "", nil
