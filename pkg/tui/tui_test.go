@@ -2,6 +2,8 @@
 package tui_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,7 +42,7 @@ func TestBucketNavigation(t *testing.T) {
 	// Return to bucket list
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	view = updated.View()
-	be.True(t, strings.Contains(view, "c: clean"))
+	be.True(t, strings.Contains(view, "clean (c)"))
 }
 
 func TestLiveSearch(t *testing.T) {
@@ -90,4 +92,51 @@ func TestDeleteBuckets(t *testing.T) {
 	view = updated.View()
 	be.True(t, strings.Contains(view, "Removed 2 buckets from the database."))
 	be.True(t, strings.Contains(view, "No buckets in database."))
+}
+
+func TestDupeTab(t *testing.T) {
+	db, _ := mock.Database(t)
+	defer db.Close()
+
+	// Create a temp dir with a copy of mock item 0
+	tmp := t.TempDir()
+	srcData, err := os.ReadFile(mock.Item(t, 0))
+	be.Err(t, err, nil)
+	dupFile := filepath.Join(tmp, "copy.txt")
+	be.Err(t, os.WriteFile(dupFile, srcData, mock.PrivateFile), nil)
+
+	t.Chdir(tmp)
+	m, err := tui.New(db, true)
+	be.Err(t, err, nil)
+
+	// Tab twice to reach 3: Dupe
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyTab})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyTab})
+	be.True(t, strings.Contains(updated.View(), "copy.txt"))
+
+	// Press 's' to scan highlighted copy.txt
+	updated, cmd := updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'s'}})
+	be.True(t, cmd != nil)
+
+	// Execute the batch cmd to deliver dupeScanDoneMsg
+	if batch, ok := cmd().(tea.BatchMsg); ok {
+		for _, c := range batch {
+			if c != nil {
+				if msg := c(); msg != nil {
+					updated, _ = updated.Update(msg)
+				}
+			}
+		}
+	}
+	be.True(t, strings.Contains(updated.View(), "copy.txt"))
+
+	// Select with Space, open delete confirm with 'd', confirm with 'y'
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	be.True(t, strings.Contains(updated.View(), "Permanently delete 1 duplicate file(s)"))
+
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	be.True(t, strings.Contains(updated.View(), "Deleted 1 duplicate file from disk."))
+	_, statErr := os.Stat(dupFile)
+	be.True(t, os.IsNotExist(statErr))
 }
