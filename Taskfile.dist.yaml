@@ -4,11 +4,6 @@
 # Focuses on essential development and testing workflows
 version: '3'
 
-vars:
-  FILE: ./testdata/files_to_check/qziD6WMRvPyk
-  TEST_DATA: ./testdata/
-  RUNRACE: run -race main.go
-
 tasks:
   default:
     # --list only shows tasks without descriptions
@@ -65,47 +60,22 @@ tasks:
       - go test -fuzz=FuzzWindowsChk -fuzztime=30s ./pkg/cmd
       - go test -fuzz=FuzzSearchSummary -fuzztime=30s ./pkg/cmd
 
-  # ===== Database Tasks =====
-
-  db-info:
-    aliases: [di]
-    desc: Show database information
+  smoke:
+    aliases: [s]
+    desc: Build and smoke-test CLI commands in an isolated temp config dir
     cmds:
-      - go {{.RUNRACE}} db
-
-  db-backup:
-    aliases: [db]
-    desc: Create database backup
-    cmds:
-      - go {{.RUNRACE}} backup
-
-  db-clean:
-    aliases: [dc]
-    desc: Clean stale database entries
-    cmds:
-      - go {{.RUNRACE}} clean
-
-  # ===== Duplicate Detection Tasks =====
-
-  test-dupe-file:
-    aliases: [tf]
-    desc: Test duplicate file detection
-    cmds:
-      - go {{.RUNRACE}} dupe {{.FILE}} {{.TEST_DATA}}
-
-  test-dupe-dir:
-    aliases: [td]
-    desc: Test duplicate directory detection
-    cmds:
-      - go {{.RUNRACE}} dupe {{.TEST_DATA}} {{.TEST_DATA}}
-
-  # ===== Search Tasks =====
-
-  test-search:
-    aliases: [ts]
-    desc: Test search functionality
-    cmds:
-      - go {{.RUNRACE}} search "test" {{.TEST_DATA}}
+      - task: build
+      - |
+        TMP_CFG=$(mktemp -d)
+        trap 'rm -rf "${TMP_CFG}"' EXIT
+        export XDG_CONFIG_HOME="${TMP_CFG}"
+        ./dupers -version
+        ./dupers up ./testdata/bucket1
+        ./dupers db
+        ./dupers search randomfiles
+        ./dupers -yes dupe ./testdata/bucket2 ./testdata/bucket1
+        ./dupers clean
+        ./dupers -yes rm ./testdata/bucket1
 
   # ===== Build/Release Tasks =====
 
