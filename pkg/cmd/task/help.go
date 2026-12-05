@@ -119,6 +119,7 @@ func CommandsHelp(w io.Writer) {
 	printl(w, color.Primary.Sprint("COMMANDS:"))
 	printf(w, "  %s <path> [buckets]\t%s\n", Dupe_, "scan for duplicate files")
 	printf(w, "  %s <expr> [buckets]\t%s\n", Search_, "search filenames and paths in the database")
+	printf(w, "  %s\t%s\n", TUI_, "interactive terminal UI for buckets and live search")
 	printf(w, "  %s (%s)\t%s\n", Database_, DB_, "display statistics and bucket information")
 	printf(w, "  %s / %s <bucket>\t%s\n", Up_, UpPlus_, "add or update a bucket (up+ scans inside archives)")
 	printf(w, "  %s / %s / %s\t%s\n", LS_, Clean_, Backup_, "list bucket items, clean/compact, or backup database")

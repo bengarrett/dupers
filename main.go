@@ -21,6 +21,7 @@ import (
 	"github.com/bengarrett/dupers/pkg/cmd/task"
 	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/bengarrett/dupers/pkg/dupe"
+	"github.com/bengarrett/dupers/pkg/tui"
 	"github.com/carlmjohnson/versioninfo"
 	"github.com/gookit/color"
 )
@@ -73,6 +74,17 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 			}
 		}()
 		return task.Search(db, &f, false, flag.Args()...)
+	case task.TUI_:
+		db, openErr := database.OpenRead()
+		if openErr != nil {
+			return openErr
+		}
+		defer func() {
+			if cErr := db.Close(); cErr != nil {
+				err = errors.Join(err, fmt.Errorf(format, cErr))
+			}
+		}()
+		return tui.Run(db, !color.Enable)
 	case
 		task.Backup_,
 		task.Database_, task.DB_,

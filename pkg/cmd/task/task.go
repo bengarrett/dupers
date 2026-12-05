@@ -50,6 +50,7 @@ const (
 	MV_       = "mv"
 	RM_       = "rm"
 	Search_   = "search"
+	TUI_      = "tui"
 	Up_       = "up"
 	UpPlus_   = "up+"
 	winOS     = "windows"
