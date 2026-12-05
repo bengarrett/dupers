@@ -5,6 +5,7 @@
 package archive
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -35,12 +36,8 @@ func FuzzExtension(f *testing.F) {
 		// This should not panic
 		ext := Extension(filename)
 
-		// Basic validation - extension should not contain path separators
-		if ext != "" {
-			// Extension should be a valid file extension format
-			if ext[0] != '.' {
-				t.Fatalf("Extension should start with '.', got: %q", ext)
-			}
+		if ext != "" && ext[0] != '.' && !strings.HasPrefix(ext, "application/") {
+			t.Fatalf("Extension should return an extension or MIME type, got: %q", ext)
 		}
 	})
 }

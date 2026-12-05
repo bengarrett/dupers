@@ -25,6 +25,8 @@ import (
 	bberr "go.etcd.io/bbolt/errors"
 )
 
+var ErrNoSource = errors.New("parse: cannot use an empty source")
+
 type (
 	Bucket    string              // Bucket is a database table named as an absolute directory path.
 	Checksum  [32]byte            // Checksum is a SHA-1 hash file value.
@@ -43,8 +45,6 @@ type Scanner struct {
 	Files   int       // Files counter of the totals scanned and processed.
 	timer   time.Time
 }
-
-var ErrNoSource = errors.New("cannot use an empty source")
 
 // SetAllBuckets sets all the database buckets for use with the dupe or search commands.
 func (p *Scanner) SetAllBuckets(db *bolt.DB) error {
@@ -249,7 +249,7 @@ func markExact(s, substr string) string {
 }
 
 func markInsensitive(s, substr string) string {
-	re := regexp.MustCompile(fmt.Sprintf("(?i)(%s)", substr))
+	re := regexp.MustCompile("(?i)(" + regexp.QuoteMeta(substr) + ")")
 	return re.ReplaceAllString(s, color.Info.Sprint("$1"))
 }
 
@@ -271,12 +271,9 @@ func Executable(dir string) (bool, error) {
 		if err != nil {
 			return err
 		}
-		if foundExe {
-			return nil
-		}
 		if !d.IsDir() && isExecutable(d.Name()) {
 			foundExe = true
-			return nil
+			return filepath.SkipAll
 		}
 		return nil
 	}); err != nil {

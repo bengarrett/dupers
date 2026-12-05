@@ -33,8 +33,8 @@ const (
 )
 
 var (
-	ErrFilename = errors.New("filename is not a supported archive")
-	ErrType     = errors.New("archiver type is unsupported")
+	ErrFilename = errors.New("archive: filename is not a supported")
+	ErrType     = errors.New("archive: type is unsupported")
 )
 
 // Extension finds either a compressed file extension or mime type and returns its match.
@@ -141,7 +141,7 @@ func ReadMIME(name string) (string, error) {
 		return "", err
 	}
 	switch kind.MIME.Value {
-	case Mime7z, MimeBZ2, MimeGZ, MimeRAR, MimeTar, MimeXZ, MimeZip:
+	case Mime7z, MimeBZ2, MimeGZ, MimeLZ4, MimeRAR, MimeTar, MimeXZ, MimeZ, MimeZip:
 		// supported archives
 		return kind.MIME.Value, nil
 	case MimeCab, MimeX, MimeLZ, MimeAr:

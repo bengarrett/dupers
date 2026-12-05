@@ -17,11 +17,11 @@ import (
 )
 
 var (
-	ErrHexDec       = errors.New("hexadecimal value is invalid")
-	ErrFileNoDesc   = errors.New("no file descriptor")
-	ErrImportFile   = errors.New("not a valid dupers export file")
-	ErrImportPath   = errors.New("import item has an invalid file path")
-	ErrImportSyntax = errors.New("import item has incorrect syntax")
+	ErrHexDec       = errors.New("csv: hexadecimal value is invalid")
+	ErrFileNoDesc   = errors.New("csv: no file descriptor")
+	ErrImportFile   = errors.New("csv: not a valid dupers export file")
+	ErrImportPath   = errors.New("csv: import item has an invalid file path")
+	ErrImportSyntax = errors.New("csv: import item has incorrect syntax")
 )
 
 const (
@@ -30,6 +30,11 @@ const (
 	BackSlash = "\u005C"              // BackSlash Unicode representation.
 	FwdSlash  = "\u002F"              // FwdSlash is a forward slash Unicode representation.
 	UncPath   = BackSlash + BackSlash // UncPath is the  Universal Naming Convention path.
+)
+
+var (
+	driveLetterRe = regexp.MustCompile(`^[a-zA-Z]$`)
+	drivePathRe   = regexp.MustCompile(`^[a-zA-Z]:\\?$`)
 )
 
 type Filepath string // Filepath is the absolute path to a file used as a map key.
@@ -121,6 +126,10 @@ func PathWindows(src string) string {
 	case "/":
 		return path
 	}
+	const minLen = 2
+	if len(src) < minLen {
+		return path + BackSlash + src
+	}
 	// source path is windows or unc
 	if drive(src) {
 		return src[0:2]
@@ -150,8 +159,7 @@ func PathPosix(src string) string {
 			strings.ReplaceAll(src[driveLen:], BackSlash, FwdSlash))
 	}
 	drive, after, _ := strings.Cut(src, ":")
-	valid := regexp.MustCompile(`^[a-z|A-Z]$`)
-	if valid.MatchString(drive) {
+	if driveLetterRe.MatchString(drive) {
 		src = strings.ReplaceAll(after, BackSlash, FwdSlash)
 		if src == "" {
 			src = FwdSlash
@@ -161,8 +169,7 @@ func PathPosix(src string) string {
 }
 
 func drive(path string) bool {
-	valid := regexp.MustCompile(`^[a-z|A-Z]:\\?$`)
-	return valid.MatchString(path)
+	return drivePathRe.MatchString(path)
 }
 
 func unc(path string) bool {

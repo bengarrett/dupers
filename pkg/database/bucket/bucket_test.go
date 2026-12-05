@@ -11,6 +11,7 @@ import (
 	"github.com/bengarrett/dupers/internal/mock"
 	"github.com/bengarrett/dupers/pkg/database/bucket"
 	"github.com/nalgeon/be"
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestParse(t *testing.T) {
@@ -22,9 +23,8 @@ func TestParse(t *testing.T) {
 	be.Equal(t, name, "")
 	be.True(t, debug)
 
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 
 	items, errs, name, debug = p.Parse(db)
 	be.Equal(t, items, 0)
@@ -71,9 +71,8 @@ func TestCleaner_Clean(t *testing.T) {
 	be.Equal(t, finds, 0)
 	be.Equal(t, errs, 0)
 
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 
 	items, finds, errs, err = c.Clean(db)
 	be.Err(t, err, nil)
@@ -93,6 +92,31 @@ func TestCleaner_Clean(t *testing.T) {
 	be.Equal(t, errs, 0)
 }
 
+func TestCleanStale(t *testing.T) {
+	db, _ := mock.Database(t)
+	defer db.Close()
+
+	bucket2, err := mock.Bucket(t, 2)
+	be.Err(t, err, nil)
+
+	stalePath := filepath.Join(bucket2, mock.NoSuchFile)
+	err = db.Update(func(tx *bolt.Tx) error {
+		return tx.Bucket([]byte(bucket2)).Put([]byte(stalePath), []byte("stale"))
+	})
+	be.Err(t, err, nil)
+
+	c := bucket.Cleaner{Name: bucket2, Quiet: true}
+	items, finds, errs, err := c.Clean(db)
+	be.Err(t, err, nil)
+	be.Equal(t, items, 1)
+	be.Equal(t, finds, 1)
+	be.Equal(t, errs, 0)
+
+	remaining, err := bucket.Count(db, bucket2)
+	be.Err(t, err, nil)
+	be.Equal(t, remaining, 0)
+}
+
 func TestAbs(t *testing.T) {
 	s, err := bucket.Abs("")
 	be.Err(t, err)
@@ -108,9 +132,8 @@ func TestCount(t *testing.T) {
 	be.Err(t, err)
 	be.Equal(t, val, 0)
 
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 
 	_, err = bucket.Count(db, "")
 	be.Err(t, err)
@@ -146,9 +169,8 @@ func TestTotal(t *testing.T) {
 	be.Err(t, err)
 	be.Equal(t, i, 0)
 
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 
 	i, err = bucket.Total(db, nil)
 	be.Err(t, err)

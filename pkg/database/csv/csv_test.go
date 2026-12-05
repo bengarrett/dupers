@@ -40,7 +40,7 @@ func TestChecker(t *testing.T) {
 	be.Err(t, err)
 	text, err := os.Open(mock.CSV(t))
 	be.Err(t, err, nil)
-	defer binary.Close()
+	defer text.Close()
 	err = csv.Checker(text)
 	be.Err(t, err, nil)
 }

@@ -19,12 +19,12 @@ import (
 )
 
 var (
-	ErrBucketAsFile = errors.New("bucket points to a file, not a directory")
-	ErrBucketExists = errors.New("bucket already exists in the database")
-	ErrBucketNotDir = errors.New("bucket path is not a directory")
-	ErrBucketPath   = errors.New("directory used by the bucket does not exist on your system")
-	ErrBucketSkip   = errors.New("bucket directory does not exist")
-	ErrNilBucket    = errors.New("bucket cannot be an empty directory")
+	ErrBucketAsFile = errors.New("bucket: points to a file, not a directory")
+	ErrBucketExists = errors.New("bucket: already exists in the database")
+	ErrBucketNotDir = errors.New("bucket: path is not a directory")
+	ErrBucketPath   = errors.New("bucket: directory used does not exist on your system")
+	ErrBucketSkip   = errors.New("bucket: directory does not exist")
+	ErrNilBucket    = errors.New("bucket: cannot be an empty directory")
 )
 
 const query = "What bucket name do you wish to use"
@@ -54,12 +54,13 @@ func (c *Cleaner) Clean(db *bolt.DB) (int, int, int, error) {
 	if db == nil {
 		return 0, 0, 0, bberr.ErrDatabaseNotOpen
 	}
+	var stale [][]byte
 	if err := db.View(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(c.Name))
 		if bucket == nil {
 			return fmt.Errorf("%w: %s", bberr.ErrBucketNotFound, c.Name)
 		}
-		if err := bucket.ForEach(func(k, v []byte) error {
+		return bucket.ForEach(func(k, v []byte) error {
 			c.Items++
 			printStat(c.Debug, c.Quiet, c.Items, c.Total, k)
 			if _, sErr := os.Stat(string(k)); sErr != nil {
@@ -70,24 +71,32 @@ func (c *Cleaner) Clean(db *bolt.DB) (int, int, int, error) {
 					}
 				}
 				printer.Debug(c.Debug, fmt.Sprintf("%s: %s", k, sErr))
-				if errUp := db.Update(func(tx *bolt.Tx) error {
-					return tx.Bucket([]byte(c.Name)).Delete(k)
-				}); errUp != nil {
-					return errUp
+				stale = append(stale, append([]byte(nil), k...))
+			}
+			return nil
+		})
+	}); err != nil {
+		c.Errs++
+		printer.StderrCR(err)
+		return c.Items, c.Finds, c.Errs, nil
+	}
+	if len(stale) > 0 {
+		if err := db.Update(func(tx *bolt.Tx) error {
+			b := tx.Bucket([]byte(c.Name))
+			if b == nil {
+				return fmt.Errorf("%w: %s", bberr.ErrBucketNotFound, c.Name)
+			}
+			for _, k := range stale {
+				if err := b.Delete(k); err != nil {
+					return err
 				}
 				c.Finds++
-				return nil
 			}
 			return nil
 		}); err != nil {
 			c.Errs++
 			printer.StderrCR(err)
 		}
-		return nil
-	}); err != nil {
-		c.Errs++
-
-		printer.StderrCR(err)
 	}
 
 	return c.Items, c.Finds, c.Errs, nil
@@ -173,38 +182,18 @@ func Count(db *bolt.DB, name string) (int, error) {
 		return 0, bberr.ErrDatabaseNotOpen
 	}
 	items := 0
-	return items, db.View(func(tx *bolt.Tx) error {
+	err := db.View(func(tx *bolt.Tx) error {
 		b := tx.Bucket([]byte(name))
-		if b == nil {
-			return bberr.ErrBucketNotFound
-		}
-		var err error
-		items, err = count(db, b)
-		if err != nil {
-			return err
-		}
-		return nil
-	})
-}
-
-func count(db *bolt.DB, b *bolt.Bucket) (int, error) {
-	if db == nil {
-		return 0, bberr.ErrDatabaseNotOpen
-	}
-	if b == nil {
-		return 0, bberr.ErrBucketNotFound
-	}
-	records := 0
-	return records, db.View(func(tx *bolt.Tx) error {
 		if b == nil {
 			return bberr.ErrBucketNotFound
 		}
 		c := b.Cursor()
 		for k, _ := c.First(); k != nil; k, _ = c.Next() {
-			records++
+			items++
 		}
 		return nil
 	})
+	return items, err
 }
 
 // Rename prompts for confirmation for the use of the named bucket.

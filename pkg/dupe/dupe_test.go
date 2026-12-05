@@ -1,5 +1,5 @@
 // © Ben Garrett https://github.com/bengarrett/dupers
-package database_test
+package dupe_test
 
 import (
 	"bytes"

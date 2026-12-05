@@ -193,7 +193,6 @@ func (c *Config) DelEmptyDirs(w io.Writer) error {
 			if osPathname == path {
 				return nil
 			}
-			count++
 			if err := os.Remove(osPathname); err != nil {
 				return err
 			}
@@ -248,7 +247,7 @@ func (c *Config) Print() (string, error) { //nolint:gocognit
 				ignore(err)
 				return nil
 			}
-			if err := c.printer(w, root); err != nil {
+			if err := c.printer(w, path); err != nil {
 				if errors.Is(err, ErrNoMatch) {
 					return nil
 				}
@@ -659,6 +658,7 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 		_ = r.Close()
 	}()
 	cnt := 0
+	buf := make([]byte, oneMb)
 	for _, f := range r.File {
 		if f.FileInfo().IsDir() {
 			continue
@@ -672,13 +672,12 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 			printer.Stderr(err)
 			continue
 		}
-		defer func() {
-			_ = rc.Close()
-		}()
 		cnt++
-		buf, h := make([]byte, oneMb), sha256.New()
-		if _, err := io.CopyBuffer(h, rc, buf); err != nil {
-			printer.Stderr(err)
+		h := sha256.New()
+		_, copyErr := io.CopyBuffer(h, rc, buf)
+		_ = rc.Close()
+		if copyErr != nil {
+			printer.Stderr(copyErr)
 			continue
 		}
 		var sum parse.Checksum
@@ -713,7 +712,10 @@ func (c *Config) Read(db *bolt.DB, bucket parse.Bucket, name, mimeExt string) er
 		printer.StderrCR(err)
 		return nil
 	}
-	file, err := r.Open(name)
+	defer func() {
+		_ = r.Close()
+	}()
+	file, err := r.Open(filepath.Base(name))
 	if err != nil {
 		printer.StderrCR(err)
 		return nil
