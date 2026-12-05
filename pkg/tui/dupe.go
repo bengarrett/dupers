@@ -401,15 +401,15 @@ func (m Model) renderDupe(b *strings.Builder) {
 		end := min(m.dupeOffset+m.listHeight(), len(m.dupeMatches))
 		for i := m.dupeOffset; i < end; i++ {
 			dm := m.dupeMatches[i]
-			check := "[ ]"
+			dot := m.styles.subtle.Render("○")
 			if m.dupeSelected[dm.source] {
-				check = "[x]"
+				dot = m.styles.detail.Render("●")
 			}
-			label := fmt.Sprintf("%s %s", check, truncate(dm.source, maxRow-6))
+			label := truncate(dm.source, maxRow-6)
 			if i == m.dupeCursor {
-				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
+				b.WriteString(m.styles.selected.Render("▸") + " " + dot + " " + m.styles.selected.Render(label) + "\n")
 			} else {
-				b.WriteString("  " + label + "\n")
+				b.WriteString("  " + dot + " " + label + "\n")
 			}
 		}
 
@@ -425,14 +425,14 @@ func (m Model) renderDupe(b *strings.Builder) {
 			b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
 			b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.source, maxRow-6)) + "\n")
 		}
-		b.WriteString(m.styles.subtle.Render("unselect/back (esc) | search (tab) | quit (q, ctrl+c)"))
+		b.WriteString(m.styles.subtle.Render("unselect/back (esc) • search (tab) • quit (q, ctrl+c)"))
 		return
 	}
 
 	b.WriteString(m.styles.badge.Render("FILESYSTEM") + " " +
 		m.styles.info.Render("Press ") + m.styles.selected.Render("(d)") +
 		m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)) + "\n")
-	b.WriteString(m.styles.subtle.Render("Directory: "+truncate(m.dupeDir, maxRow-11)) + "\n\n")
+	b.WriteString(m.styles.info.Render("Directory: "+truncate(m.dupeDir, maxRow-11)) + "\n\n")
 
 	if len(m.dupeEntries) == 0 {
 		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)") + "\n")
@@ -440,17 +440,21 @@ func (m Model) renderDupe(b *strings.Builder) {
 		end := min(m.dupeBrowseOffset+m.listHeight(), len(m.dupeEntries))
 		for i := m.dupeBrowseOffset; i < end; i++ {
 			e := m.dupeEntries[i]
+			branch := "├─"
+			if i == len(m.dupeEntries)-1 {
+				branch = "└─"
+			}
 			name := e.name
 			if e.isDir {
 				name += "/"
 			}
-			label := truncate(name, maxRow-4)
+			label := truncate(name, maxRow-7)
 			if i == m.dupeBrowseCursor {
-				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
+				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
 			} else if e.isDir {
-				b.WriteString("  " + m.styles.dir.Render(label) + "\n")
+				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
 			} else {
-				b.WriteString("  " + label + "\n")
+				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + label + "\n")
 			}
 		}
 	}
@@ -459,9 +463,12 @@ func (m Model) renderDupe(b *strings.Builder) {
 	if len(m.dupeEntries) > 0 {
 		e := m.dupeEntries[m.dupeBrowseCursor]
 		target := filepath.Join(m.dupeDir, e.name)
+		if !e.isDir {
+			b.WriteString(m.styles.info.Render(m.diskLine()) + "\n")
+		}
 		b.WriteString(m.styles.detail.Render("Target: "+truncate(target, maxRow-8)) + "\n")
 	}
-	b.WriteString(m.styles.subtle.Render("home (~) | root (/) | search (tab) | quit (q, ctrl+c)"))
+	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • search (tab) • quit (q, ctrl+c)"))
 }
 
 func (m Model) renderConfirmDupeDelete(b *strings.Builder) {
@@ -482,5 +489,5 @@ func (m Model) renderConfirmDupeDelete(b *strings.Builder) {
 
 	b.WriteString("\n" + m.divider() + "\n")
 	b.WriteString(m.styles.detail.Render("Permanently delete these files from disk? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) | cancel (n, esc, enter)"))
+	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
 }

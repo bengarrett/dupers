@@ -123,18 +123,22 @@ func (m Model) renderAddBucket(b *strings.Builder) {
 		m.styles.info.Render("Press ") + m.styles.selected.Render("(a)") +
 		m.styles.info.Render(" to add folder, or ") + m.styles.selected.Render("(A)") +
 		m.styles.info.Render(" to include archives.") + "\n")
-	b.WriteString(m.styles.subtle.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
+	b.WriteString(m.styles.info.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
 
 	if len(m.moveEntries) == 0 {
 		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press a/A to add current directory)") + "\n")
 	} else {
 		end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
 		for i := m.moveOffset; i < end; i++ {
-			label := truncate(m.moveEntries[i].name+"/", maxRow-4)
+			branch := "├─"
+			if i == len(m.moveEntries)-1 {
+				branch = "└─"
+			}
+			label := truncate(m.moveEntries[i].name+"/", maxRow-7)
 			if i == m.moveCursor {
-				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
+				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
 			} else {
-				b.WriteString("  " + m.styles.dir.Render(label) + "\n")
+				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
 			}
 		}
 	}
@@ -145,7 +149,7 @@ func (m Model) renderAddBucket(b *strings.Builder) {
 		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
 	}
 	b.WriteString(m.styles.detail.Render("Folder: "+truncate(target, maxRow-8)) + "\n")
-	b.WriteString(m.styles.subtle.Render("home (~) | root (/) | cancel (esc) | quit (q, ctrl+c)"))
+	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • cancel (esc) • quit (q, ctrl+c)"))
 }
 
 func (m *Model) startMoveBucket(src string) {
@@ -292,18 +296,22 @@ func (m Model) renderMove(b *strings.Builder) {
 		m.styles.info.Render("Press ") + m.styles.selected.Render("(m)") +
 		m.styles.info.Render(" to move bucket to the highlighted folder.") + "\n")
 	b.WriteString(m.styles.subtle.Render("From:       "+truncate(m.moveSource, maxRow-12)) + "\n")
-	b.WriteString(m.styles.subtle.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
+	b.WriteString(m.styles.info.Render("Filesystem: "+truncate(m.moveDir, maxRow-12)) + "\n\n")
 
 	if len(m.moveEntries) == 0 {
 		b.WriteString(m.styles.subtle.Render("  (no subdirectories - press m to use current directory)") + "\n")
 	} else {
 		end := min(m.moveOffset+m.listHeight(), len(m.moveEntries))
 		for i := m.moveOffset; i < end; i++ {
-			label := truncate(m.moveEntries[i].name+"/", maxRow-4)
+			branch := "├─"
+			if i == len(m.moveEntries)-1 {
+				branch = "└─"
+			}
+			label := truncate(m.moveEntries[i].name+"/", maxRow-7)
 			if i == m.moveCursor {
-				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
+				b.WriteString(m.styles.selected.Render("▸") + " " + m.styles.subtle.Render(branch) + " " + m.styles.selected.Render(label) + "\n")
 			} else {
-				b.WriteString("  " + m.styles.dir.Render(label) + "\n")
+				b.WriteString("  " + m.styles.subtle.Render(branch) + " " + m.styles.dir.Render(label) + "\n")
 			}
 		}
 	}
@@ -314,7 +322,7 @@ func (m Model) renderMove(b *strings.Builder) {
 		target = filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name)
 	}
 	b.WriteString(m.styles.detail.Render("New: "+truncate(target, maxRow-5)) + "\n")
-	b.WriteString(m.styles.subtle.Render("home (~) | root (/) | cancel (esc) | quit (q, ctrl+c)"))
+	b.WriteString(m.styles.subtle.Render("home (~) • root (/) • cancel (esc) • quit (q, ctrl+c)"))
 }
 
 func (m Model) renderConfirmMove(b *strings.Builder) {
@@ -325,5 +333,5 @@ func (m Model) renderConfirmMove(b *strings.Builder) {
 	b.WriteString("  New: " + m.styles.selected.Render(truncate(m.moveTarget, maxRow-7)) + "\n")
 	b.WriteString("\n" + m.divider() + "\n")
 	b.WriteString(m.styles.detail.Render("Rename this bucket in the database? [y/N]") + "\n")
-	b.WriteString(m.styles.subtle.Render("confirm (y) | cancel (n, esc, enter)"))
+	b.WriteString(m.styles.subtle.Render("confirm (y) • cancel (n, esc, enter)"))
 }

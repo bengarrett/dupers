@@ -84,7 +84,7 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 				err = errors.Join(err, fmt.Errorf(format, cErr))
 			}
 		}()
-		return tui.Run(db, !color.Enable)
+		return tui.Run(db, !color.Enable, version)
 	case
 		task.Backup_,
 		task.Database_, task.DB_,
