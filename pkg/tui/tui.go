@@ -59,6 +59,12 @@ type cleanDoneMsg struct {
 	err error
 }
 
+type backupDoneMsg struct {
+	path    string
+	written int64
+	err     error
+}
+
 type styles struct {
 	title     lipgloss.Style
 	activeTab lipgloss.Style
@@ -115,6 +121,7 @@ type Model struct {
 	confirmDelete   bool
 	confirmClean    bool
 	cleaning        bool
+	backingUp       bool
 	viewingItems    bool
 	activeBuckets   []string
 	items           []itemEntry
@@ -278,6 +285,16 @@ func (m Model) Init() tea.Cmd {
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case backupDoneMsg:
+		m.backingUp = false
+		if msg.err != nil {
+			m.errMsg = msg.err.Error()
+		} else {
+			size := uint64(max(0, msg.written))
+			m.statusMsg = fmt.Sprintf("Backup saved: %s (%s)", msg.path, humanize.Bytes(size))
+		}
+		return m, nil
+
 	case cleanDoneMsg:
 		m.cleaning = false
 		if msg.err != nil {
@@ -305,7 +322,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case spinner.TickMsg:
-		if !m.inspecting && !m.cleaning {
+		if !m.inspecting && !m.cleaning && !m.backingUp {
 			return m, nil
 		}
 		var cmd tea.Cmd
@@ -321,7 +338,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if m.cleaning {
+		if m.cleaning || m.backingUp {
 			if msg.String() == "ctrl+c" {
 				return m, tea.Quit
 			}
@@ -470,6 +487,14 @@ func (m Model) updateBuckets(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.errMsg = ""
 			m.statusMsg = ""
 		}
+	case "b":
+		m.backingUp = true
+		m.errMsg = ""
+		m.statusMsg = ""
+		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
+			dest, written, err := database.Backup()
+			return backupDoneMsg{path: dest, written: written, err: err}
+		})
 	case "up", "k":
 		if m.bucketCursor > 0 {
 			m.bucketCursor--
@@ -702,8 +727,8 @@ func statSummary(path string) string {
 }
 
 func (m Model) listHeight() int {
-	// Reserve rows for header, description, detail bar, divider, and footer
-	h := m.height - 12
+	// Reserve rows for header, description/search bar, detail bar, divider, and footer
+	h := m.height - 14
 	if h < 4 {
 		return 4
 	}
@@ -749,6 +774,10 @@ func (m Model) View() string {
 
 	if m.cleaning {
 		b.WriteString(m.styles.info.Render(m.spinner.View()+" Cleaning database (removing missing buckets and stale entries)...") + "\n")
+		return b.String()
+	}
+	if m.backingUp {
+		b.WriteString(m.styles.info.Render(m.spinner.View()+" Backing up database...") + "\n")
 		return b.String()
 	}
 	if m.confirmDelete {
@@ -867,7 +896,7 @@ func (m Model) renderBuckets(b *strings.Builder) {
 		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Bucket %d/%d (%d files)%s", m.bucketCursor+1, len(m.buckets), cur.count, selInfo)) + status + "\n")
 		b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.name, maxRow-6)) + "\n")
 	}
-	b.WriteString(m.styles.subtle.Render("space: select  d: delete  c: clean  tab: search  q/ctrl+c: quit"))
+	b.WriteString(m.styles.subtle.Render("c: clean  b: backup  tab: search  q/ctrl+c: quit"))
 }
 
 func (m Model) renderConfirmClean(b *strings.Builder) {
