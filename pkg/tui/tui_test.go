@@ -59,3 +59,35 @@ func TestLiveSearch(t *testing.T) {
 	be.True(t, strings.Contains(view, "matches: 1"))
 	be.True(t, strings.Contains(view, "0vlLaUEvzAWP"))
 }
+
+func TestDeleteBuckets(t *testing.T) {
+	db, _ := mock.Database(t)
+	defer db.Close()
+
+	m, err := tui.New(db, true)
+	be.Err(t, err, nil)
+
+	// Select first bucket with Space, move down, select second bucket with Space
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeySpace})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyDown})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeySpace})
+	be.True(t, strings.Contains(updated.View(), "Selected: 2"))
+
+	// Open confirmation dialog with 'd'
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	view := updated.View()
+	be.True(t, strings.Contains(view, "Confirm deletion of 2 bucket(s)"))
+	be.True(t, strings.Contains(view, "bucket1"))
+	be.True(t, strings.Contains(view, "bucket2"))
+
+	// Cancel with 'n'
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	be.True(t, strings.Contains(updated.View(), "Selected: 2"))
+
+	// Open confirmation again and confirm with 'y'
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	view = updated.View()
+	be.True(t, strings.Contains(view, "Removed 2 buckets from the database."))
+	be.True(t, strings.Contains(view, "No buckets in database."))
+}

@@ -75,7 +75,7 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint
 		}()
 		return task.Search(db, &f, false, flag.Args()...)
 	case task.TUI_:
-		db, openErr := database.OpenRead()
+		db, openErr := database.OpenWrite()
 		if openErr != nil {
 			return openErr
 		}

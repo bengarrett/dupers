@@ -30,6 +30,7 @@ type bucketInfo struct {
 }
 
 type itemEntry struct {
+	bucket   string
 	path     string
 	shortSum string
 	fullSum  string
@@ -85,15 +86,18 @@ type Model struct {
 	width     int
 	height    int
 	errMsg    string
+	statusMsg string
 
 	// Buckets tab state
-	buckets      []bucketInfo
-	totalItems   int
-	bucketCursor int
-	bucketOffset int
-	viewingItems bool
-	activeBucket string
-	items        []itemEntry
+	buckets         []bucketInfo
+	totalItems      int
+	bucketCursor    int
+	bucketOffset    int
+	selectedBuckets map[string]bool
+	confirmDelete   bool
+	viewingItems    bool
+	activeBuckets   []string
+	items           []itemEntry
 	itemCursor   int
 	itemOffset   int
 
@@ -118,12 +122,13 @@ func New(db *bolt.DB, mono bool) (Model, error) {
 	ti.Width = 50
 
 	m := Model{
-		db:        db,
-		styles:    makeStyles(mono),
-		activeTab: tabBuckets,
-		width:     80,
-		height:    24,
-		input:     ti,
+		db:              db,
+		styles:          makeStyles(mono),
+		activeTab:       tabBuckets,
+		width:           80,
+		height:          24,
+		selectedBuckets: make(map[string]bool),
+		input:           ti,
 	}
 	if err := m.loadBuckets(); err != nil {
 		return Model{}, err
@@ -161,25 +166,28 @@ func (m *Model) loadBuckets() error {
 	return nil
 }
 
-func (m *Model) loadItems(bucket string) {
-	list, err := database.List(m.db, bucket)
-	if err != nil {
-		m.errMsg = err.Error()
-		return
-	}
+func (m *Model) loadItems(buckets ...string) {
 	m.errMsg = ""
-	entries := make([]itemEntry, 0, len(list))
-	for p, sum := range list {
-		entries = append(entries, itemEntry{
-			path:     string(p),
-			shortSum: hex.EncodeToString(sum[:6]),
-			fullSum:  hex.EncodeToString(sum[:]),
-		})
+	var entries []itemEntry
+	for _, bucket := range buckets {
+		list, err := database.List(m.db, bucket)
+		if err != nil {
+			m.errMsg = err.Error()
+			return
+		}
+		for p, sum := range list {
+			entries = append(entries, itemEntry{
+				bucket:   bucket,
+				path:     string(p),
+				shortSum: hex.EncodeToString(sum[:6]),
+				fullSum:  hex.EncodeToString(sum[:]),
+			})
+		}
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i].path < entries[j].path
 	})
-	m.activeBucket = bucket
+	m.activeBuckets = buckets
 	m.items = entries
 	m.itemCursor = 0
 	m.itemOffset = 0
@@ -247,6 +255,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
+		if m.confirmDelete {
+			return m.updateConfirmDelete(msg)
+		}
 		switch msg.String() {
 		case "ctrl+c":
 			return m, tea.Quit
@@ -307,6 +318,22 @@ func (m Model) updateBuckets(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "q", "esc":
 		return m, tea.Quit
+	case " ":
+		if len(m.buckets) > 0 {
+			name := m.buckets[m.bucketCursor].name
+			if m.selectedBuckets[name] {
+				delete(m.selectedBuckets, name)
+			} else {
+				m.selectedBuckets[name] = true
+			}
+			m.statusMsg = ""
+		}
+	case "d", "delete":
+		if len(m.buckets) > 0 {
+			m.confirmDelete = true
+			m.errMsg = ""
+			m.statusMsg = ""
+		}
 	case "up", "k":
 		if m.bucketCursor > 0 {
 			m.bucketCursor--
@@ -333,8 +360,67 @@ func (m Model) updateBuckets(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "enter", "right", "l":
 		if len(m.buckets) > 0 {
-			m.loadItems(m.buckets[m.bucketCursor].name)
+			pending := m.pendingDeleteBuckets()
+			names := make([]string, 0, len(pending))
+			for _, bk := range pending {
+				names = append(names, bk.name)
+			}
+			m.loadItems(names...)
 		}
+	}
+	return m, nil
+}
+
+func (m Model) pendingDeleteBuckets() []bucketInfo {
+	if len(m.selectedBuckets) == 0 {
+		if len(m.buckets) == 0 {
+			return nil
+		}
+		return []bucketInfo{m.buckets[m.bucketCursor]}
+	}
+	pending := make([]bucketInfo, 0, len(m.selectedBuckets))
+	for _, bk := range m.buckets {
+		if m.selectedBuckets[bk.name] {
+			pending = append(pending, bk)
+		}
+	}
+	return pending
+}
+
+func (m Model) updateConfirmDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		return m, tea.Quit
+	case "n", "N", "esc", "enter":
+		m.confirmDelete = false
+		return m, nil
+	case "y", "Y":
+		pending := m.pendingDeleteBuckets()
+		removed := 0
+		for _, bk := range pending {
+			if err := database.Remove(m.db, bk.name); err != nil {
+				m.errMsg = err.Error()
+				break
+			}
+			delete(m.selectedBuckets, bk.name)
+			removed++
+		}
+		m.confirmDelete = false
+		if err := m.loadBuckets(); err != nil {
+			m.errMsg = err.Error()
+		}
+		if m.bucketCursor >= len(m.buckets) {
+			m.bucketCursor = max(0, len(m.buckets)-1)
+		}
+		if m.bucketOffset > m.bucketCursor {
+			m.bucketOffset = m.bucketCursor
+		}
+		if removed == 1 {
+			m.statusMsg = "Removed 1 bucket from the database."
+		} else if removed > 1 {
+			m.statusMsg = fmt.Sprintf("Removed %d buckets from the database.", removed)
+		}
+		return m, nil
 	}
 	return m, nil
 }
@@ -432,6 +518,13 @@ func (m Model) View() string {
 
 	if m.errMsg != "" {
 		b.WriteString(m.styles.errStyle.Render("Error: "+m.errMsg) + "\n")
+	} else if m.statusMsg != "" {
+		b.WriteString(m.styles.selected.Render(m.statusMsg) + "\n")
+	}
+
+	if m.confirmDelete {
+		m.renderConfirmDelete(&b)
+		return b.String()
 	}
 
 	if m.activeTab == tabBuckets {
@@ -447,21 +540,31 @@ func (m Model) renderBuckets(b *strings.Builder) {
 	maxRow := max(20, m.width-4)
 
 	if m.viewingItems {
-		header := fmt.Sprintf("Bucket: %s (%d files)", truncate(m.activeBucket, maxRow-20), len(m.items))
+		single := len(m.activeBuckets) == 1
+		var header, subtitle string
+		if single {
+			header = fmt.Sprintf("Bucket: %s (%d files)", truncate(m.activeBuckets[0], maxRow-20), len(m.items))
+			subtitle = "SHA-256 prefix and relative path for each indexed file in this bucket."
+		} else {
+			header = fmt.Sprintf("%d Selected Buckets (%d files)", len(m.activeBuckets), len(m.items))
+			subtitle = "SHA-256 prefix and full path for indexed files across the selected buckets."
+		}
 		b.WriteString(m.styles.info.Render(header) + "\n")
-		b.WriteString(m.styles.subtle.Render("SHA-256 prefix and relative path for each indexed file in this bucket.") + "\n\n")
+		b.WriteString(m.styles.subtle.Render(subtitle) + "\n\n")
 
 		if len(m.items) == 0 {
-			b.WriteString(m.styles.subtle.Render("  (empty bucket)") + "\n")
+			b.WriteString(m.styles.subtle.Render("  (empty)") + "\n")
 		} else {
 			end := min(m.itemOffset+m.listHeight(), len(m.items))
 			for i := m.itemOffset; i < end; i++ {
 				it := m.items[i]
-				rel := strings.TrimLeft(strings.TrimPrefix(it.path, m.activeBucket), `/\`)
-				if rel == "" {
-					rel = it.path
+				display := it.path
+				if single {
+					if rel := strings.TrimLeft(strings.TrimPrefix(it.path, it.bucket), `/\`); rel != "" {
+						display = rel
+					}
 				}
-				p := truncate(rel, maxRow-16)
+				p := truncate(display, maxRow-16)
 				if i == m.itemCursor {
 					b.WriteString("> " + m.styles.selected.Render(p) + "  " + m.styles.subtle.Render(it.shortSum) + "\n")
 				} else {
@@ -481,7 +584,7 @@ func (m Model) renderBuckets(b *strings.Builder) {
 	}
 
 	b.WriteString(m.styles.info.Render("Indexed directories (buckets) stored in your dupers database.") + "\n")
-	b.WriteString(m.styles.subtle.Render("Select a bucket and press Enter to browse its indexed files.") + "\n\n")
+	b.WriteString(m.styles.subtle.Render("Press Enter/Right to browse files, Space to select, or d to delete.") + "\n\n")
 
 	if len(m.buckets) == 0 {
 		b.WriteString(m.styles.subtle.Render("  No buckets in database. Run 'dupers up <dir>' to index a directory.") + "\n")
@@ -489,9 +592,13 @@ func (m Model) renderBuckets(b *strings.Builder) {
 		end := min(m.bucketOffset+m.listHeight(), len(m.buckets))
 		for i := m.bucketOffset; i < end; i++ {
 			bk := m.buckets[i]
+			check := "[ ]"
+			if m.selectedBuckets[bk.name] {
+				check = "[x]"
+			}
 			countTag := fmt.Sprintf("(%d files)", bk.count)
-			name := truncate(bk.name, maxRow-len(countTag)-4)
-			label := fmt.Sprintf("%s %s", name, countTag)
+			name := truncate(bk.name, maxRow-len(countTag)-8)
+			label := fmt.Sprintf("%s %s %s", check, name, countTag)
 			if i == m.bucketCursor {
 				b.WriteString("> " + m.styles.selected.Render(label) + "\n")
 			} else {
@@ -503,10 +610,41 @@ func (m Model) renderBuckets(b *strings.Builder) {
 	b.WriteString("\n" + m.divider() + "\n")
 	if len(m.buckets) > 0 {
 		cur := m.buckets[m.bucketCursor]
-		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Bucket %d/%d (%d files)", m.bucketCursor+1, len(m.buckets), cur.count)) + "\n")
+		selInfo := ""
+		if len(m.selectedBuckets) > 0 {
+			selInfo = fmt.Sprintf("  Selected: %d", len(m.selectedBuckets))
+		}
+		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("Bucket %d/%d (%d files)%s", m.bucketCursor+1, len(m.buckets), cur.count, selInfo)) + "\n")
 		b.WriteString(m.styles.detail.Render("Path: "+truncate(cur.name, maxRow-6)) + "\n")
 	}
-	b.WriteString(m.styles.subtle.Render("up/down/pgup/pgdn: navigate  right/enter: view items  tab: search  q: quit"))
+	b.WriteString(m.styles.subtle.Render("up/down: navigate  space: select  d: delete  right/enter: view items  tab: search  q: quit"))
+}
+
+func (m Model) renderConfirmDelete(b *strings.Builder) {
+	maxRow := max(20, m.width-4)
+	pending := m.pendingDeleteBuckets()
+	totalFiles := 0
+	for _, bk := range pending {
+		totalFiles += bk.count
+	}
+
+	b.WriteString(m.styles.errStyle.Render(fmt.Sprintf("Confirm deletion of %d bucket(s) (%d indexed files)", len(pending), totalFiles)) + "\n")
+	b.WriteString(m.styles.subtle.Render("This removes the buckets from the dupers database only. No files on disk will be deleted.") + "\n\n")
+
+	limit := min(len(pending), m.listHeight())
+	for i := range limit {
+		bk := pending[i]
+		countTag := fmt.Sprintf("(%d files)", bk.count)
+		name := truncate(bk.name, maxRow-len(countTag)-4)
+		b.WriteString(fmt.Sprintf("  - %s %s\n", name, m.styles.subtle.Render(countTag)))
+	}
+	if len(pending) > limit {
+		b.WriteString(m.styles.subtle.Render(fmt.Sprintf("  ... and %d more bucket(s)\n", len(pending)-limit)))
+	}
+
+	b.WriteString("\n" + m.divider() + "\n")
+	b.WriteString(m.styles.detail.Render("Remove these buckets from the database? [y/N]") + "\n")
+	b.WriteString(m.styles.subtle.Render("y: confirm delete  n/esc: cancel"))
 }
 
 func (m Model) renderSearch(b *strings.Builder) {
