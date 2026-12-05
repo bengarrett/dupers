@@ -96,7 +96,7 @@ const (
 	fixedFooterLines  = 5
 	searchCharLimit   = 256
 	searchInputWidth  = 50
-	searchPlaceholder = "Type to search filenames or paths..."
+	searchPlaceholder = "  Type to search filenames or paths…" // leading spaces are intentional
 	mimeSniffBytes    = 512
 	minScanDisplay    = 50 * time.Millisecond
 
@@ -1508,14 +1508,23 @@ func (m *Model) viewDelete(b *strings.Builder) {
 func (m *Model) viewSearch(b *strings.Builder) {
 	maxRow := m.maxRowWidth()
 
-	mode := fmt.Sprintf("filename-only: %v%sexact-case: %v%smatches: %d",
-		m.filenameOnly, sep, m.exactCase, sep, len(m.results))
+	active := m.styles.info.Bold(true)
+	renderToggle := func(label string, on bool) string {
+		if on {
+			return active.Render(label)
+		}
+		return m.styles.subtle.Render(label)
+	}
 	b.WriteString(m.styles.dbBadge.Render(badgeSearch))
-	b.WriteString(" ")
-	b.WriteString(m.styles.subtle.Render(mode))
-	b.WriteString("\nSearch: ")
+	b.WriteString("\n")
+	b.WriteString(joinSep(
+		renderToggle(fmt.Sprintf("filename-only: %v", m.filenameOnly), m.filenameOnly),
+		renderToggle(fmt.Sprintf("exact-case: %v", m.exactCase), m.exactCase),
+		renderToggle(fmt.Sprintf("matches: %d", len(m.results)), len(m.results) > 0),
+	))
+	b.WriteString("\n\nSearch: ")
 	b.WriteString(m.input.View())
-	b.WriteString("\n\n")
+	b.WriteString("\n")
 
 	switch {
 	case strings.TrimSpace(m.input.Value()) == "":

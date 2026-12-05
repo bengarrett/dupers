@@ -480,9 +480,12 @@ func (m *Model) dupeBrowse(b *strings.Builder, maxRow int, scope string) {
 		m.styles.info.Render("Press "),
 		m.styles.selected.Render("(d)"),
 		m.styles.info.Render(fmt.Sprintf(" to scan the highlighted file or folder against %s.", scope)))
-	const dirLabel = "Directory: "
-	b.WriteString(m.styles.info.Render(dirLabel + truncate(m.dupeDir, maxRow-len(dirLabel))))
-	b.WriteString("\n\n")
+	b.WriteString(m.styles.subtle.Render(
+		"Press Left/Right and Up/Down to browse the file system, or d to run the dupe check.\n"))
+	b.WriteString("\n ")
+	const rootPad = 2
+	b.WriteString(m.styles.dir.Render(truncate(m.dupeDir, maxRow-rootPad)))
+	b.WriteString("\n")
 
 	if len(m.dupeEntries) == 0 {
 		b.WriteString(m.styles.subtle.Render("  (empty directory - press d to scan this directory)"))
