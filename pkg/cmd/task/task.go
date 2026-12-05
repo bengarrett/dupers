@@ -278,6 +278,23 @@ func WalkScan(db *bolt.DB, c *dupe.Config, f *cmd.Flags, args ...string) error {
 func Help() string {
 	b, w := helper()
 	QuickStartHelp(w)
+	CommandsHelp(w)
+	ProgramOptsShort(w)
+	printl(w)
+	printl(w, color.Secondary.Sprint("Run ")+
+		color.Info.Sprint("dupers -help <dupe|search|database|all>")+
+		color.Secondary.Sprint(" for detailed options and examples."))
+	if err := w.Flush(); err != nil {
+		const format = "could not flush the help text: %s"
+		return fmt.Sprintf(format, err)
+	}
+	return b.String()
+}
+
+// HelpAll returns the full help reference including all commands and examples.
+func HelpAll() string {
+	b, w := helper()
+	QuickStartHelp(w)
 	DupeHelp(w)
 	SearchHelp(w)
 	DatabaseHelp(w)

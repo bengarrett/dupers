@@ -190,6 +190,8 @@ func taskHelpVer(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 			return task.HelpSearch(), nil
 		case task.Database_, task.DB_:
 			return task.HelpDatabase(), nil
+		case "all":
+			return task.HelpAll(), nil
 		default:
 			return task.Help(), nil
 		}

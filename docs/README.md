@@ -16,7 +16,7 @@ Dupers is the blazing-fast file duplicate checker and filename search tool.
 
 ### Portable Binaries • [Windows](https://github.com/bengarrett/dupers/releases/latest/download/dupers_windows.zip) • [Linux](https://github.com/bengarrett/dupers/releases/latest/download/dupers_linux.gz) • [macOS](https://github.com/bengarrett/dupers/releases/latest/download/dupers_apple_silicon.gz) •
 
-Dupers is available as standalone portable binaries with no installation is required.
+Dupers is available as standalone portable binaries with no installation required.
 
 Before use, macOS users will need to delete the 'quarantine' extended attribute that is applied to all
 program downloads that are not notarized by Apple.
@@ -40,17 +40,17 @@ Update to the latest version with:
 brew upgrade bengarrett/dupers/dupers
 ```
 
-### Linux Packages • [deb](https://github.com/bengarrett/dupers/releases/latest/download/dupers_amd64.deb) • [rpm](https://github.com/bengarrett/dupers/releases/latest/download/dupers_amd64.rpm) • [zst](https://github.com/bengarrett/dupers/releases/latest/download/dupers_amd64.pkg.tar.zst) • [apk](https://github.com/bengarrett/dupers/releases/latest/download/dupers_amd64.apk) •
+### Linux Packages • [deb](https://github.com/bengarrett/dupers/releases/latest/download/dupers.deb) • [rpm](https://github.com/bengarrett/dupers/releases/latest/download/dupers.rpm) • [zst](https://github.com/bengarrett/dupers/releases/latest/download/dupers.pkg.tar.zst) • [apk](https://github.com/bengarrett/dupers/releases/latest/download/dupers.apk) •
 
 ```sh
 # debian/ubuntu
-dpk -i dupers_amd64.deb
+dpkg -i dupers.deb
 # redhat/fedora
-rpm -i dupers_amd64.rpm
+rpm -i dupers.rpm
 # arch
-pacman -U dupers_amd64.pkg.tar.zst
+pacman -U dupers.pkg.tar.zst
 # alpine
-apk add dupers_amd64.apk
+apk add dupers.apk
 ```
 
 ## Quick Start
@@ -207,7 +207,7 @@ sfc /scannow
 
 ## Build
 
-[Go](https://golang.org/doc/install) supports dozens of architectures and operating systems letting dupers to [be built for most platforms](https://golang.org/doc/install/source#environment).
+[Go](https://golang.org/doc/install) supports dozens of architectures and operating systems, allowing dupers to [be built for most platforms](https://golang.org/doc/install/source#environment).
 
 ```sh
 # clone this repo

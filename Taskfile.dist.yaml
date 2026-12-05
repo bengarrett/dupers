@@ -32,7 +32,7 @@ tasks:
     cmds:
       - go tool nilaway -test=false ./...
 
-  tests:
+  test:
     aliases: [t]
     desc: Run all tests
     cmds:
@@ -85,7 +85,7 @@ tasks:
     cmds:
       - go build -o dupers .
 
-  build-snap:
+  builds:
     aliases: [bs]
     desc: Create a release snapshot using GoReleaser
     cmds:

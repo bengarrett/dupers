@@ -52,7 +52,7 @@ func Debug(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 	printf(w, "-fast:\t\t%v\t\t%v\n", *f.Lookup, *a.Lookup)
 	printf(w, "-delete:\t\t%v\t\t%v\n", *f.Rm, na)
 	printf(w, "-delete+:\t\t%v\t\t%v\n", *f.RmPlus, na)
-	printf(w, "-sensen:\t\t%v\t\t%v\n", *f.RmPlus, na)
+	printf(w, "-sensen:\t\t%v\t\t%v\n", *f.Sensen, na)
 	if err := w.Flush(); err != nil {
 		return "", err
 	}
@@ -114,6 +114,17 @@ func DupeHelp(w io.Writer) {
 	DupeExample(w)
 }
 
+// CommandsHelp creates a concise summary of all available commands.
+func CommandsHelp(w io.Writer) {
+	printl(w, color.Primary.Sprint("COMMANDS:"))
+	printf(w, "  %s <path> [buckets]\t%s\n", Dupe_, "scan for duplicate files")
+	printf(w, "  %s <expr> [buckets]\t%s\n", Search_, "search filenames and paths in the database")
+	printf(w, "  %s (%s)\t%s\n", Database_, DB_, "display statistics and bucket information")
+	printf(w, "  %s / %s <bucket>\t%s\n", Up_, UpPlus_, "add or update a bucket (up+ scans inside archives)")
+	printf(w, "  %s / %s / %s\t%s\n", LS_, Clean_, Backup_, "list bucket items, clean/compact, or backup database")
+	printf(w, "  %s / %s / %s / %s\t%s\n", MV_, RM_, Export_, Import_, "rename, remove, export, or import a bucket")
+}
+
 // QuickStartHelp creates a quick start guide for new users.
 func QuickStartHelp(w io.Writer) {
 	printl(w)
@@ -161,6 +172,16 @@ func dupeWindows(w io.Writer) {
 	printl(w, color.Secondary.Sprint(a))
 	printl(w, color.Info.Sprintf("    dupers dupe \"%s\" %s %s",
 		filepath.Join(cmd.Home(), "Documents"), "D:", "E:"))
+}
+
+// ProgramOptsShort prints only the version and help flags for the summary help.
+func ProgramOptsShort(w io.Writer) {
+	printl(w)
+	printl(w, color.Primary.Sprint("OPTION flags:"))
+	if f := flag.Lookup(cmd.Version_); f != nil {
+		printf(w, "  -%v, -%v\t%v\n", f.Name[:1], f.Name, f.Usage)
+	}
+	printf(w, "  -h, %s\tshow this list of options\n", "-help")
 }
 
 func ProgramOpts(w io.Writer) {
