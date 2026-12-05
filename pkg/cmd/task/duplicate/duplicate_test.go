@@ -2,7 +2,6 @@
 package duplicate_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/bengarrett/dupers/internal/mock"
@@ -38,9 +37,8 @@ func TestCleanup(t *testing.T) {
 func TestWalkScanSave(t *testing.T) {
 	err := duplicate.WalkScanSave(nil, nil, nil)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = duplicate.WalkScanSave(db, nil, nil)
 	be.Err(t, err)
 	c := dupe.Config{Test: true}
@@ -61,9 +59,8 @@ func TestWalkScanSave(t *testing.T) {
 func TestLookup(t *testing.T) {
 	err := duplicate.Lookup(nil, nil)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = duplicate.Lookup(db, nil)
 	be.Err(t, err)
 	c := dupe.Config{Test: true}

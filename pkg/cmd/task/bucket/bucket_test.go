@@ -2,7 +2,6 @@
 package bucket_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/bengarrett/dupers/internal/mock"
@@ -12,12 +11,14 @@ import (
 )
 
 func TestExport(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	args := [2]string{"", ""}
 	err := bucket.Export(nil, false, args)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.Export(db, false, args)
 	be.Err(t, err)
 	bucket1, err := mock.Bucket(t, 1)
@@ -31,9 +32,8 @@ func TestImport(t *testing.T) {
 	args := [2]string{"", ""}
 	err := bucket.Import(nil, false, false, args)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.Import(db, false, false, args)
 	be.Err(t, err)
 	args[1] = mock.CSV(t)
@@ -45,9 +45,8 @@ func TestList(t *testing.T) {
 	args := [2]string{"", ""}
 	err := bucket.List(nil, false, args)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.List(db, false, args)
 	be.Err(t, err)
 	bucket1, err := mock.Bucket(t, 1)
@@ -60,9 +59,8 @@ func TestList(t *testing.T) {
 func TestMove(t *testing.T) {
 	err := bucket.Move(nil, nil, false, "", "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.Move(db, nil, false, "", "")
 	be.Err(t, err)
 	c := dupe.Config{}
@@ -80,9 +78,8 @@ func TestRemove(t *testing.T) {
 	args := [2]string{"", ""}
 	err := bucket.Remove(nil, false, false, args)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.Remove(db, false, false, args)
 	be.Err(t, err)
 	bucket1, err := mock.Bucket(t, 1)
@@ -101,9 +98,8 @@ func TestRescan(t *testing.T) {
 	args := [2]string{"", ""}
 	err := bucket.Rescan(nil, nil, false, args)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = bucket.Rescan(db, nil, false, args)
 	be.Err(t, err)
 	c := dupe.Config{}

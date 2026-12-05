@@ -150,6 +150,9 @@ func Dupe(db *bolt.DB, c *dupe.Config, f *cmd.Flags, args ...string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
+	if c == nil {
+		return dupe.ErrNilConfig
+	}
 	if f == nil || f.Version == nil {
 		return ErrNilFlags
 	}

@@ -2,7 +2,6 @@
 package search_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/bengarrett/dupers/internal/mock"
@@ -44,9 +43,8 @@ func TestCompare(t *testing.T) {
 		Filename: &val,
 		Exact:    &val,
 	}
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	m, err = search.Compare(db, &f, "", nil)
 	be.Err(t, err)
 	be.Equal(t, m, nil)

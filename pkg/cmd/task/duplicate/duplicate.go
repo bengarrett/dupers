@@ -133,7 +133,7 @@ func Check(expected int, args ...string) {
 		}
 		printl(w, s)
 		printl(w, "These lookup directories will be stored to the database as buckets.")
-		if len(flag.Args()) > 0 {
+		if len(flag.Args()) > 1 {
 			s := fmt.Sprintf("\ndupers dupe %s <one or more directories>\n", flag.Args()[1])
 			printer.Example(s)
 		}

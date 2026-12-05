@@ -2,7 +2,6 @@
 package task_test
 
 import (
-	"os"
 	"testing"
 
 	"github.com/bengarrett/dupers/internal/mock"
@@ -33,9 +32,8 @@ func TestHelps(t *testing.T) {
 func TestWalkScan(t *testing.T) {
 	err := task.WalkScan(nil, nil, nil, "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.WalkScan(db, nil, nil, "")
 	be.Err(t, err)
 	c := dupe.Config{}
@@ -62,9 +60,8 @@ func TestWalkScan(t *testing.T) {
 func TestSetStat(t *testing.T) {
 	err := task.SetStat(nil, nil, "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.SetStat(db, nil, "")
 	be.Err(t, err)
 	c := dupe.Config{}
@@ -83,9 +80,8 @@ func TestSetStat(t *testing.T) {
 func TestSearch(t *testing.T) {
 	err := task.Search(nil, nil, true, "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.Search(db, nil, true, "")
 	be.Err(t, err)
 	f := cmd.Flags{}
@@ -109,9 +105,8 @@ func TestSearch(t *testing.T) {
 func TestDupe(t *testing.T) {
 	err := task.Dupe(nil, nil, nil, "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.Dupe(db, nil, nil, "")
 	be.Err(t, err)
 	c := dupe.Config{}
@@ -125,11 +120,13 @@ func TestDupe(t *testing.T) {
 }
 
 func TestDatabase(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", tmp)
+	t.Setenv("APPDATA", tmp)
 	err := task.Database(nil, nil, "")
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.Database(db, nil, "")
 	be.Err(t, err)
 	args := []string{""}
@@ -153,9 +150,8 @@ func TestDatabase(t *testing.T) {
 func TestCleanupDB(t *testing.T) {
 	err := task.CleanupDB(nil, nil)
 	be.Err(t, err)
-	db, path := mock.Database(t)
+	db, _ := mock.Database(t)
 	defer db.Close()
-	defer os.Remove(path)
 	err = task.CleanupDB(db, nil)
 	be.Err(t, err)
 	c := dupe.Config{}

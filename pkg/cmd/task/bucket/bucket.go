@@ -230,7 +230,7 @@ func Move(db *bolt.DB, c *dupe.Config, assumeYes bool, src, dest string) error {
 // Remove the bucket from the database.
 func Remove(db *bolt.DB, quiet, assumeYes bool, args [2]string) error {
 	if db == nil {
-		return bberr.ErrBucketNotFound
+		return bberr.ErrDatabaseNotOpen
 	}
 	bucket := args[1]
 	const cmd = drm
@@ -304,6 +304,9 @@ func bucketNotFound(db *bolt.DB, name string, err error) error {
 func Rescan(db *bolt.DB, c *dupe.Config, archives bool, args [2]string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
+	}
+	if c == nil {
+		return dupe.ErrNilConfig
 	}
 	cmd := dup
 	if archives {

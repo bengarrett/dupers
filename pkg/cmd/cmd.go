@@ -47,7 +47,7 @@ type Aliases struct {
 	Lookup   *bool `usage:"alias for lookup"`
 	Mono     *bool `usage:"alias for mono"`
 	Quiet    *bool `usage:"alias for quiet"`
-	Yes      *bool `usage:"alias for quiet"`
+	Yes      *bool `usage:"alias for yes"`
 	Version  *bool `usage:"alias for version"`
 }
 
