@@ -1305,6 +1305,11 @@ func (m *Model) pinFooter(s string) string {
 
 	topLines := strings.Count(top, "\n") + 1
 	bottomLines := strings.Count(bottom, "\n") + 1
+	if maxTop := m.height - bottomLines; maxTop > 0 && topLines > maxTop {
+		tLines := strings.Split(top, "\n")
+		top = strings.Join(tLines[:maxTop], "\n")
+		return top + "\n" + bottom
+	}
 	pad := m.height - topLines - bottomLines
 	if pad < 1 {
 		return top + "\n" + bottom
@@ -1672,18 +1677,42 @@ func (m *Model) viewStats(b *strings.Builder) { //nolint:funlen
 		}
 	}
 
+	const compactStatsHeight = 28
+	compact := m.height > 0 && m.height < compactStatsHeight
+
+	b.WriteString(m.styles.title.Render("Configuration"))
+	b.WriteString("\n")
+	m.viewConfigRow(b, 0, m.settings.DefaultTUI,
+		"Launch TUI by default when running dupers with no arguments")
+	m.viewConfigRow(b, 1, m.settings.FastDupe,
+		"Use -fast lookup by default for dupe scans")
+	if !compact {
+		b.WriteString("\n")
+	}
+
 	b.WriteString(m.styles.title.Render("Database"))
 	b.WriteString("\n")
 	const label = "  Location:  "
 	fmt.Fprintf(b, "%s%s\n", label, truncate(dbPath, maxRow-len(label)))
 	if info, err := os.Stat(dbPath); err == nil {
 		size := uint64(max(0, info.Size()))
-		fmt.Fprintf(b, "  File size: %s (%v)\n", humanize.Bytes(size), info.Mode())
-		fmt.Fprintf(b, "  Modified:  %s\n",
-			info.ModTime().Local().Format("02 Jan 2006 15:04:05")) //nolint:gosmopolitan
+		if compact {
+			fmt.Fprintf(b, "  Size:      %s  Modified: %s\n",
+				humanize.Bytes(size),
+				info.ModTime().Local().Format("02 Jan 2006 15:04")) //nolint:gosmopolitan
+		} else {
+			fmt.Fprintf(b, "  File size: %s (%v)\n", humanize.Bytes(size), info.Mode())
+			fmt.Fprintf(b, "  Modified:  %s\n",
+				info.ModTime().Local().Format("02 Jan 2006 15:04:05")) //nolint:gosmopolitan
+		}
 	}
-	fmt.Fprintf(b, "  Buckets:   %d (%d missing on disk)\n", len(m.buckets), missingCount)
-	fmt.Fprintf(b, "  Files:     %d indexed\n\n", m.totalItems)
+	if compact {
+		fmt.Fprintf(b, "  Buckets:   %d (%d missing)  Files: %d indexed\n",
+			len(m.buckets), missingCount, m.totalItems)
+	} else {
+		fmt.Fprintf(b, "  Buckets:   %d (%d missing on disk)\n", len(m.buckets), missingCount)
+		fmt.Fprintf(b, "  Files:     %d indexed\n\n", m.totalItems)
+	}
 
 	ver := m.version
 	if ver == "" {
@@ -1694,22 +1723,21 @@ func (m *Model) viewStats(b *strings.Builder) { //nolint:funlen
 		build = "n/a"
 	}
 	exe, _ := os.Executable()
+	goVer := strings.Replace(runtime.Version(), "go", "v", 1)
 
 	b.WriteString(m.styles.title.Render("Application"))
 	b.WriteString("\n")
-	fmt.Fprintf(b, "  Version:   dupers v%s\n", ver)
-	fmt.Fprintf(b, "  Build:     %s\n", build)
-	fmt.Fprintf(b, "  Platform:  %s/%s\n", runtime.GOOS, runtime.GOARCH)
-	fmt.Fprintf(b, "  Go:        %s\n", strings.Replace(runtime.Version(), "go", "v", 1))
+	if compact {
+		fmt.Fprintf(b, "  Version:   dupers v%s (%s/%s, %s, %s)\n",
+			ver, runtime.GOOS, runtime.GOARCH, goVer, build)
+	} else {
+		fmt.Fprintf(b, "  Version:   dupers v%s\n", ver)
+		fmt.Fprintf(b, "  Build:     %s\n", build)
+		fmt.Fprintf(b, "  Platform:  %s/%s\n", runtime.GOOS, runtime.GOARCH)
+		fmt.Fprintf(b, "  Go:        %s\n", goVer)
+	}
 	const pathLabel = "  Path:      "
-	fmt.Fprintf(b, "%s%s\n\n", pathLabel, truncate(exe, maxRow-len(pathLabel)))
-
-	b.WriteString(m.styles.title.Render("Configuration"))
-	b.WriteString("\n")
-	m.viewConfigRow(b, 0, m.settings.DefaultTUI,
-		"Launch TUI by default when running dupers with no arguments")
-	m.viewConfigRow(b, 1, m.settings.FastDupe,
-		"Use -fast lookup by default for dupe scans")
+	fmt.Fprintf(b, "%s%s\n", pathLabel, truncate(exe, maxRow-len(pathLabel)))
 	b.WriteString("\n")
 	b.WriteString(m.divider())
 	b.WriteString("\n")

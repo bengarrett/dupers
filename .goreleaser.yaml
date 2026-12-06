@@ -65,7 +65,20 @@ changelog:
 upx:
   - enabled: false
 release:
-  footer: >-
+  footer: |-
+    Before use, macOS users will need to delete the 'quarantine' extended attribute that is applied to all program downloads that are not notarized by Apple.
+
+    ```sh
+    $ xattr -d com.apple.quarantine dupers
+    ```
+
+    macOS and Linux users can install via Homebrew:
+
+    ```bash
+    brew tap bengarrett/dupers https://github.com/bengarrett/dupers
+    brew install bengarrett/dupers/dupers
+    ```
+
     ---
 
     Released by [GoReleaser](https://github.com/goreleaser/goreleaser).
