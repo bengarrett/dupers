@@ -550,18 +550,21 @@ func Create(path string) (err error) {
 	return nil
 }
 
+func infoPath(db *bolt.DB) (string, error) {
+	if path := db.Path(); path != "" {
+		return path, nil
+	}
+	return DB()
+}
+
 // Info returns a printout of the buckets and their statistics.
 func Info(db *bolt.DB) (string, error) {
 	if db == nil {
 		return "", bberr.ErrDatabaseNotOpen
 	}
-	path := db.Path()
-	if path == "" {
-		var err error
-		path, err = DB()
-		if err != nil {
-			return "", err
-		}
+	path, err := infoPath(db)
+	if err != nil {
+		return "", err
 	}
 	var b bytes.Buffer
 	w := new(tabwriter.Writer)

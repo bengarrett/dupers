@@ -663,14 +663,8 @@ func (c *Config) WalkArchiverContext(ctx context.Context, db *bolt.DB, bucket pa
 		if root == path || skipSelf(path, skip...) {
 			return nil
 		}
-		if err := SkipFS(false, true, true, d); err != nil {
-			if errors.Is(err, filepath.SkipDir) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			return nil
+		if skipEntry, sErr := skipWalkEntry(d); skipEntry {
+			return sErr
 		}
 		if c.Progress != nil {
 			c.Progress.Add(1)
@@ -853,6 +847,27 @@ func (c *Config) processArchiveFile(db *bolt.DB, bucket parse.Bucket, name strin
 	return nil
 }
 
+func (c *Config) debugWalkEntry(path string, d fs.DirEntry) {
+	if !c.Debug {
+		return
+	}
+	s := "walk file"
+	if d != nil && d.IsDir() {
+		s = "walk subdirectory"
+	}
+	c.Debugger(fmt.Sprintf("%s: %s", s, path))
+}
+
+func skipWalkEntry(d fs.DirEntry) (bool, error) {
+	if err := SkipFS(false, true, true, d); err != nil {
+		if errors.Is(err, ErrSkipFile) {
+			return true, nil
+		}
+		return true, err
+	}
+	return d.IsDir(), nil
+}
+
 func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
@@ -869,24 +884,12 @@ func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []s
 			c.Debugger(errRead + err.Error())
 			return err
 		}
-		if c.Debug {
-			s := "walk file"
-			if d != nil && d.IsDir() {
-				s = "walk subdirectory"
-			}
-			c.Debugger(fmt.Sprintf("%s: %s", s, path))
-		}
+		c.debugWalkEntry(path, d)
 		if path == root || skipSelf(path, skip...) {
 			return c.walkDebug(" -skip self", nil)
 		}
-		if err := SkipFS(false, true, true, d); err != nil {
-			if errors.Is(err, ErrSkipFile) {
-				return c.walkDebug(" -skip system or non-regular file", nil)
-			}
-			return c.walkDebug(" -skip directory", err)
-		}
-		if d.IsDir() {
-			return nil
+		if skipEntry, sErr := skipWalkEntry(d); skipEntry {
+			return c.walkDebug(" -skip directory or system file", sErr)
 		}
 		c.Files++
 		if c.Progress != nil {

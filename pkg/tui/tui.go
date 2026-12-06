@@ -933,20 +933,18 @@ func (m *Model) startBucketUpdate(archives bool) tea.Cmd {
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
-		msg := runBucketUpdates(ctx, db, pending, archives, progress)
-		msg.opID = opID
-		return msg
+		return runBucketUpdates(ctx, db, pending, archives, progress, opID)
 	})
 }
 
 func runBucketUpdates(
-	ctx context.Context, db *bolt.DB, pending []bucketInfo, archives bool, progress *atomic.Int64,
+	ctx context.Context, db *bolt.DB, pending []bucketInfo, archives bool, progress *atomic.Int64, opID uint64,
 ) updateDoneMsg {
 	cfg := dupe.Config{Progress: progress, Quiet: true} //nolint:exhaustruct_v5
 	updated := 0
 	for _, bk := range pending {
 		if ctx.Err() != nil {
-			return updateDoneMsg{count: updated, archives: archives, err: ctx.Err()}
+			return updateDoneMsg{opID: opID, count: updated, archives: archives, err: ctx.Err()}
 		}
 		var err error
 		if archives {
@@ -955,11 +953,11 @@ func runBucketUpdates(
 			err = cfg.WalkDirContext(ctx, db, dupe.Bucket(bk.name))
 		}
 		if err != nil {
-			return updateDoneMsg{count: updated, archives: archives, err: err}
+			return updateDoneMsg{opID: opID, count: updated, archives: archives, err: err}
 		}
 		updated++
 	}
-	return updateDoneMsg{count: updated, archives: archives, err: nil}
+	return updateDoneMsg{opID: opID, count: updated, archives: archives, err: nil}
 }
 
 func (m *Model) targetBuckets() []bucketInfo {
