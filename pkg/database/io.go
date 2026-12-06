@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -52,6 +53,38 @@ func Backup() (string, int64, error) {
 		return "", 0, err
 	}
 	return dest, written, nil
+}
+
+// BackupDB writes a consistent online backup of the open database to a timestamped file.
+// Using tx.WriteTo avoids opening a second file handle, which fails with ERROR_LOCK_VIOLATION on Windows.
+func BackupDB(db *bolt.DB) (string, int64, error) {
+	if db == nil {
+		return "", 0, bberr.ErrDatabaseNotOpen
+	}
+	dir, err := Home()
+	if err != nil {
+		return "", 0, err
+	}
+	name := backup()
+	r, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = r.Close() }()
+	bf, err := r.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, PrivateFile)
+	if err != nil {
+		return "", 0, err
+	}
+	var written int64
+	err = db.View(func(tx *bolt.Tx) error {
+		n, wErr := tx.WriteTo(bf)
+		written = n
+		return wErr
+	})
+	if cErr := bf.Close(); cErr != nil {
+		err = errors.Join(err, cErr)
+	}
+	return filepath.Join(dir, name), written, err
 }
 
 // backup generates a time sensitive name for the backup file.
@@ -117,7 +150,7 @@ func CSVExport(db *bolt.DB, bucket string) (string, error) {
 		return "", errLS
 	}
 	for file, sum := range list {
-		rel := strings.TrimPrefix(string(file), bucket)
+		rel := trimPathPrefix(string(file), bucket)
 		records = append(records, []string{hex.EncodeToString(sum[:]), rel})
 	}
 	w := csvEnc.NewWriter(dest)
@@ -125,6 +158,13 @@ func CSVExport(db *bolt.DB, bucket string) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+func trimPathPrefix(path, prefix string) string {
+	if runtime.GOOS == "windows" && len(path) >= len(prefix) && strings.EqualFold(path[:len(prefix)], prefix) {
+		return path[len(prefix):]
+	}
+	return strings.TrimPrefix(path, prefix)
 }
 
 // export generates a time sensitive name for the export file.

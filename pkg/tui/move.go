@@ -39,7 +39,7 @@ func (m *Model) doBucketAdd(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.move(home)
 		}
 	case "/":
-		m.move(string(filepath.Separator))
+		m.move(rootDir(m.moveDir))
 	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
 			m.move(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))
@@ -202,7 +202,7 @@ func (m *Model) doBucketMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.move(home)
 		}
 	case "/":
-		m.move(string(filepath.Separator))
+		m.move(rootDir(m.moveDir))
 	case enter, right, "l":
 		if len(m.moveEntries) > 0 {
 			m.move(filepath.Join(m.moveDir, m.moveEntries[m.moveCursor].name))

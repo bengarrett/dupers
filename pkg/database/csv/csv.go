@@ -127,7 +127,7 @@ func PathWindows(src string) string {
 	case "":
 		return ""
 	case "/":
-		return path
+		return path + BackSlash
 	}
 	const minLen = 2
 	if len(src) < minLen {
@@ -135,7 +135,7 @@ func PathWindows(src string) string {
 	}
 	// source path is windows or unc
 	if drive(src) {
-		return src[0:2]
+		return src[0:2] + BackSlash
 	}
 	if drive(src[0:2]) {
 		return src

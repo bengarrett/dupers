@@ -594,9 +594,20 @@ func SkipFile(name string) bool {
 	return strings.HasPrefix(name, macOSExtension)
 }
 
+// samePath reports whether two paths refer to the same location.
+// Windows paths are compared with EqualFold because bucket keys are lowercased while WalkDir preserves original casing.
+func samePath(a, b string) bool {
+	if runtime.GOOS == WinOS {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
 // skipSelf returns true if the path exists in skip.
 func skipSelf(path string, skip ...string) bool {
-	return slices.Contains(skip, path)
+	return slices.ContainsFunc(skip, func(s string) bool {
+		return samePath(s, path)
+	})
 }
 
 // Print the results of the database comparisons.
@@ -1113,7 +1124,7 @@ func (c *Config) printer(w io.Writer, path string) error {
 	if l == "" {
 		return ErrNoMatch
 	}
-	if l == path {
+	if samePath(l, path) {
 		return ErrNoMatch
 	}
 	printl(w, Match(path, l))

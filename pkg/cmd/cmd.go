@@ -221,12 +221,8 @@ func WindowsChk(name string) error {
 		return nil
 	}
 
-	// Check for drive letter with trailing backslash (e.g., "C:")
+	// Unquoted paths (including drive roots like C:\ or D:\) are passed cleanly by both cmd.exe and PowerShell.
 	if first != '"' && last != '"' {
-		// Special case: drive letter with trailing backslash (e.g., "C:") should fail
-		if l == 3 && r[2] == '\\' {
-			return createWindowsDirError()
-		}
 		return nil
 	}
 

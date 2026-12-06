@@ -911,8 +911,9 @@ func (m *Model) openSelectedBuckets() {
 func (m *Model) startBackup() tea.Cmd {
 	m.backingUp = true
 	m.clearMessages()
+	db := m.db
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
-		dest, written, err := database.Backup()
+		dest, written, err := database.BackupDB(db)
 		return backupDoneMsg{path: dest, written: written, err: err}
 	})
 }
@@ -1241,6 +1242,13 @@ func (m *Model) listHeight() int {
 	return max(minListHeight, m.height-listChromeRows)
 }
 
+func trimPathPrefix(path, prefix string) string {
+	if runtime.GOOS == dupe.WinOS && len(path) >= len(prefix) && strings.EqualFold(path[:len(prefix)], prefix) {
+		return path[len(prefix):]
+	}
+	return strings.TrimPrefix(path, prefix)
+}
+
 func truncate(s string, maxWidth int) string {
 	if maxWidth <= 0 {
 		return ""
@@ -1426,7 +1434,7 @@ func (m *Model) renderBucketItemRows(b *strings.Builder, maxRow int, single bool
 		it := m.items[i]
 		display := it.path
 		if single {
-			if rel := strings.TrimLeft(strings.TrimPrefix(it.path, it.bucket), `/\`); rel != "" {
+			if rel := strings.TrimLeft(trimPathPrefix(it.path, it.bucket), `/\`); rel != "" {
 				display = rel
 			}
 		}

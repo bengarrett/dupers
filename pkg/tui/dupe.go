@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -76,7 +77,7 @@ func scanDupes(
 		if err != nil || sum == ([32]byte{}) {
 			return
 		}
-		if path, ok := compares[sum]; ok && path != name {
+		if path, ok := compares[sum]; ok && !samePath(path, name) {
 			matches = append(matches, dupeMatch{
 				source: name,
 				match:  path,
@@ -145,6 +146,23 @@ func hashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
 		}
 	}
 	return compares, nil
+}
+
+// samePath reports whether two paths refer to the same location.
+// Windows paths are compared with EqualFold because bucket keys are lowercased while WalkDir preserves original casing.
+func samePath(a, b string) bool {
+	if runtime.GOOS == dupe.WinOS {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
+// rootDir returns the root directory of cur, preserving the Windows drive/volume letter when present.
+func rootDir(cur string) string {
+	if vol := filepath.VolumeName(cur); vol != "" {
+		return vol + string(filepath.Separator)
+	}
+	return string(filepath.Separator)
 }
 
 func walkDupeDir(ctx context.Context, root string, checkFile func(string)) error {
@@ -342,7 +360,7 @@ func (m *Model) updateDupeBrowse(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.readDupe(home)
 		}
 	case "/":
-		m.readDupe(string(filepath.Separator))
+		m.readDupe(rootDir(m.dupeDir))
 	case enter, right, "l":
 		if len(m.dupeEntries) > 0 {
 			e := m.dupeEntries[m.dupeBrowseCursor]

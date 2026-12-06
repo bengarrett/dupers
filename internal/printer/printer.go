@@ -233,12 +233,17 @@ func AskYN(question string, alwaysYes bool, recommend YN) bool {
 
 		if b == EnterKey() {
 			const format = "%s%s%s\n"
+			// Skip ANSI CursorUp on Windows because legacy cmd.exe consoles render it as raw characters.
+			up := CursorUp
+			if runtime.GOOS == winOS {
+				up = ""
+			}
 			switch recommend {
 			case Yes:
-				printf(w, format, CursorUp, ask, "y")
+				printf(w, format, up, ask, "y")
 				return true
 			case No:
-				printf(w, format, CursorUp, ask, "n")
+				printf(w, format, up, ask, "n")
 				return false
 			case Nil:
 				continue

@@ -90,12 +90,12 @@ func TestPathWindows(t *testing.T) {
 		want string
 	}{
 		{"empty", "", ""},
-		{"win drive", "C:", "C:"},
-		{"win drive tail", "C:\\", "C:"},
+		{"win drive", "C:", "C:\\"},
+		{"win drive tail", "C:\\", "C:\\"},
 		{"windows", "C:\\Users\\Ben\\Downloads\\", "C:\\Users\\Ben\\Downloads\\"},
 		{"linux", "/home/ben/Downloads", "C:\\home\\ben\\Downloads"},
 		{"linux tail", "/home/ben/Downloads/", "C:\\home\\ben\\Downloads\\"},
-		{"root", "/", "C:"},
+		{"root", "/", "C:\\"},
 		{"unc", unc, unc},
 	}
 	for _, tt := range tests {
