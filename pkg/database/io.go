@@ -153,10 +153,7 @@ func CSVImport(db *bolt.DB, name string, assumeYes bool) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	items := 0
-	for range *lists {
-		items++
-	}
+	items := len(*lists)
 	w := os.Stdout
 	p := message.NewPrinter(language.English)
 	s := "\n"

@@ -16,10 +16,10 @@ import (
 )
 
 func (m *Model) bucketAdd() {
-	m.okAdd = true
-	m.errMsg = ""
-	m.statusMsg = ""
-	m.move(m.dupeDir)
+	m.clearMessages()
+	if m.move(m.dupeDir) {
+		m.okAdd = true
+	}
 }
 
 func (m *Model) doBucketAdd(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -67,8 +67,9 @@ func (m *Model) bucketScan(archives bool) tea.Cmd {
 	m.updatingArchive = archives
 	m.opStart = time.Now()
 	m.opProgress = new(atomic.Int64)
-	m.errMsg = ""
-	m.statusMsg = ""
+	m.opID++
+	opID := m.opID
+	m.clearMessages()
 	db := m.db
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
@@ -80,7 +81,7 @@ func (m *Model) bucketScan(archives bool) tea.Cmd {
 		} else {
 			walkErr = cfg.WalkDirContext(ctx, db, dupe.Bucket(absTarget))
 		}
-		return updateDoneMsg{count: 1, archives: archives, err: walkErr}
+		return updateDoneMsg{opID: opID, count: 1, archives: archives, err: walkErr}
 	})
 }
 
@@ -148,23 +149,23 @@ func (m *Model) viewMoves(b *strings.Builder, maxRow int) {
 func (m *Model) moveBucket(path string) {
 	m.moveSource = path
 	m.moveTarget = ""
-	m.okMove = true
 	m.okDupeMove = false
-	m.errMsg = ""
-	m.statusMsg = ""
+	m.clearMessages()
 
 	dir := filepath.Dir(path)
 	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 		dir = m.dupeDir
 	}
-	m.move(dir)
+	if m.move(dir) {
+		m.okMove = true
+	}
 }
 
-func (m *Model) move(dir string) {
+func (m *Model) move(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		m.errMsg = err.Error()
-		return
+		return false
 	}
 	m.errMsg = ""
 	var dirs []fsEntry
@@ -181,6 +182,7 @@ func (m *Model) move(dir string) {
 	m.moveEntries = dirs
 	m.moveCursor = 0
 	m.moveOffset = 0
+	return true
 }
 
 func (m *Model) doBucketMove(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

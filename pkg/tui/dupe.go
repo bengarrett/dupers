@@ -35,6 +35,7 @@ type dupeMatch struct {
 
 // dupeComplete carries the results of a background duplicate scan back to the TUI update loop.
 type dupeComplete struct {
+	opID    uint64
 	matches []dupeMatch
 	scanned int
 	err     error
@@ -135,7 +136,7 @@ func hashes(db *bolt.DB, buckets []string) (map[[32]byte]string, error) {
 	for _, b := range buckets {
 		list, err := database.List(db, b)
 		if err != nil {
-			continue
+			return nil, err
 		}
 		for p, sum := range list {
 			if _, exists := compares[sum]; !exists {
@@ -207,8 +208,9 @@ func (m *Model) scanDupe(dir string) tea.Cmd {
 	m.dupeScanning = true
 	m.opStart = time.Now()
 	m.opProgress = new(atomic.Int64)
-	m.errMsg = ""
-	m.statusMsg = ""
+	m.opID++
+	opID := m.opID
+	m.clearMessages()
 	db := m.db
 	buckets := m.checkedBuckets()
 	fast := m.settings.FastDupe
@@ -226,7 +228,7 @@ func (m *Model) scanDupe(dir string) tea.Cmd {
 				}
 			}
 		}
-		return dupeComplete{matches: matches, scanned: scanned, err: err}
+		return dupeComplete{opID: opID, matches: matches, scanned: scanned, err: err}
 	})
 }
 
@@ -319,8 +321,7 @@ func (m *Model) updateDupeResults(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "d", "delete":
 		if len(m.dupeMatches) > 0 {
 			m.okDupeDelete = true
-			m.errMsg = ""
-			m.statusMsg = ""
+			m.clearMessages()
 		}
 	}
 	return m, nil
@@ -425,6 +426,9 @@ func (m *Model) doDupeDelete(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		m.dupeMatches = remaining
 		m.okDupeDelete = false
+		if removed > 0 {
+			m.readDupe(m.dupeDir)
+		}
 		if len(m.dupeMatches) == 0 {
 			m.dupeViewing = false
 		}

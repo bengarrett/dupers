@@ -63,15 +63,33 @@ func withDB(open func() (*bolt.DB, error), fn func(*bolt.DB) error) error {
 	return runErr
 }
 
-func tasks(selection string, c *dupe.Config, f cmd.Flags) error {
+func stripGlobalFlags(args []string) []string {
+	filtered := make([]string, 0, len(args))
+	for _, s := range args {
+		switch strings.ToLower(s) {
+		case "-d", "-debug", "--debug",
+			"-m", "-mono", "--mono",
+			"-q", "-quiet", "--quiet",
+			"-h", "-help", "--help",
+			"-y", "-yes", "--yes",
+			"-v", "-version", "--version":
+			continue
+		default:
+			filtered = append(filtered, s)
+		}
+	}
+	return filtered
+}
+
+func tasks(selection string, c *dupe.Config, f cmd.Flags, args ...string) error {
 	switch selection {
 	case task.Dupe_:
 		return withDB(database.OpenWrite, func(db *bolt.DB) error {
-			return task.Dupe(db, c, &f, flag.Args()...)
+			return task.Dupe(db, c, &f, args...)
 		})
 	case task.Search_:
 		return withDB(database.OpenRead, func(db *bolt.DB) error {
-			return task.Search(db, &f, false, flag.Args()...)
+			return task.Search(db, &f, false, args...)
 		})
 	case task.TUI_:
 		return withDB(database.OpenWrite, func(db *bolt.DB) error {
@@ -79,16 +97,15 @@ func tasks(selection string, c *dupe.Config, f cmd.Flags) error {
 		})
 	case task.Backup_, task.Database_, task.DB_, task.Export_, task.LS_:
 		return withDB(database.OpenRead, func(db *bolt.DB) error {
-			return task.Database(db, c, flag.Args()...)
+			return task.Database(db, c, args...)
 		})
 	case task.Clean_, task.Import_, task.MV_, task.RM_, task.Up_, task.UpPlus_:
 		return withDB(database.OpenWrite, func(db *bolt.DB) error {
-			return task.Database(db, c, flag.Args()...)
+			return task.Database(db, c, args...)
 		})
 	default:
-		unknownExit(selection)
+		return fmt.Errorf("%w: %q", ErrCmd, selection)
 	}
-	return fmt.Errorf("%w: %q", ErrCmd, selection)
 }
 
 func main() {
@@ -102,7 +119,7 @@ func main() {
 	flg.Define()
 	alias.Define()
 	flag.Usage = func() {
-		task.Help()
+		_, _ = fmt.Fprint(os.Stderr, task.Help())
 	}
 	flag.Parse()
 
@@ -125,14 +142,15 @@ func main() {
 	}
 
 	selection := task.TUI_
-	if len(flag.Args()) > 0 {
-		selection = strings.ToLower(flag.Args()[0])
-	}
-	if selection == task.Dupe_ && !flagPassed(cmd.Fast_) && config.Load().FastDupe {
-		*flg.Lookup = true
+	args := stripGlobalFlags(flag.Args())
+	if len(args) > 0 {
+		selection = strings.ToLower(args[0])
 	}
 	cfg.Debugger("command selection: " + selection)
-	if err := tasks(selection, &cfg, flg); err != nil {
+	if err := tasks(selection, &cfg, flg, args...); err != nil {
+		if errors.Is(err, ErrCmd) {
+			unknownExit(selection)
+		}
 		if errors.Is(err, database.ErrNotFound) {
 			os.Exit(ok)
 		}
@@ -159,16 +177,6 @@ func unknownExit(s string) {
 }
 
 // taskHelpVer returns the help or version options.
-func flagPassed(name string) bool {
-	found := false
-	flag.Visit(func(f *flag.Flag) {
-		if f.Name == name {
-			found = true
-		}
-	})
-	return found
-}
-
 func taskHelpVer(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 	noArgs := len(flag.Args()) == 0
 	if *f.Version && *f.Debug {

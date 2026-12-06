@@ -5,6 +5,7 @@ package csv
 
 import (
 	"bytes"
+	stdcsv "encoding/csv"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -41,12 +42,10 @@ type Filepath string // Filepath is the absolute path to a file used as a map ke
 
 // Bucket validates the header of a csv file and returns the embedded bucket name.
 func Bucket(header string) string {
-	const expected = 2
-	ss := strings.Split(header, "#")
-	if len(ss) != expected {
+	_, path, ok := strings.Cut(header, "#")
+	if !ok {
 		return ""
 	}
-	path := ss[1]
 	if runtime.GOOS == WinOS {
 		path = PathWindows(path)
 	} else {
@@ -101,12 +100,16 @@ func Checksum(s string) ([32]byte, error) {
 func Import(line, bucket string) ([32]byte, string, error) {
 	const expected = 2
 	empty := [32]byte{}
-	ss := strings.Split(line, ",")
-	if len(ss) != expected {
+	// Parse with encoding/csv so quoted filenames containing commas or quotes are preserved.
+	ss, err := stdcsv.NewReader(strings.NewReader(line)).Read()
+	if err != nil || len(ss) != expected {
 		return empty, "", ErrImportSyntax
 	}
 	name := filepath.Join(bucket, ss[1])
 	if !filepath.IsAbs(name) {
+		return empty, "", ErrImportPath
+	}
+	if rel, err := filepath.Rel(bucket, name); err != nil || strings.HasPrefix(rel, "..") {
 		return empty, "", ErrImportPath
 	}
 	sum, err := Checksum(ss[0])

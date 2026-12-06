@@ -8,6 +8,7 @@ import (
 	"github.com/bengarrett/dupers/internal/mock"
 	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/nalgeon/be"
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestAll(t *testing.T) {
@@ -205,4 +206,32 @@ func TestScanner(t *testing.T) {
 	be.Err(t, err, nil)
 	be.True(t, bucket != "")
 	be.True(t, len(*list) > 0)
+}
+
+func TestListShortValue(t *testing.T) {
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "test.db"), mock.PrivateFile, nil)
+	be.Err(t, err, nil)
+	defer db.Close()
+
+	var fullHash [32]byte
+	for i := range fullHash {
+		fullHash[i] = byte(i + 1)
+	}
+
+	err = db.Update(func(tx *bolt.Tx) error {
+		b, err := tx.CreateBucket([]byte("test-bucket"))
+		if err != nil {
+			return err
+		}
+		if err := b.Put([]byte("a.txt"), fullHash[:]); err != nil {
+			return err
+		}
+		return b.Put([]byte("b.txt"), nil)
+	})
+	be.Err(t, err, nil)
+
+	items, err := database.List(db, "test-bucket")
+	be.Err(t, err, nil)
+	be.Equal(t, items["a.txt"], fullHash)
+	be.Equal(t, items["b.txt"], [32]byte{})
 }

@@ -271,7 +271,7 @@ func Prompt(question string) string {
 	const format = "\r%s?: "
 	printf(os.Stdout, format, question)
 	for {
-		s, err := r.ReadString(EnterKey())
+		s, err := r.ReadString('\n')
 		if err != nil {
 			ErrFatal(err)
 		}

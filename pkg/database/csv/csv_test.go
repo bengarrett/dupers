@@ -127,3 +127,16 @@ func TestPathPosix(t *testing.T) {
 		})
 	}
 }
+
+func TestImportComma(t *testing.T) {
+	const sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	bucket := t.TempDir()
+
+	_, name, err := csv.Import(sha+`,"sub/hello, world.txt"`, bucket)
+	be.Err(t, err, nil)
+	be.Equal(t, name, bucket+"/sub/hello, world.txt")
+
+	_, name, err = csv.Import(sha+`,"sub/say ""hi"".txt"`, bucket)
+	be.Err(t, err, nil)
+	be.Equal(t, name, bucket+`/sub/say "hi".txt`)
+}

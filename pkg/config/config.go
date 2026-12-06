@@ -93,5 +93,13 @@ func Save(s Settings) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
-	return r.WriteFile(filename, data, privateFile)
+	const tmpName = filename + ".tmp"
+	if err := r.WriteFile(tmpName, data, privateFile); err != nil {
+		return err
+	}
+	if err := r.Rename(tmpName, filename); err != nil {
+		_ = r.Remove(tmpName)
+		return err
+	}
+	return nil
 }

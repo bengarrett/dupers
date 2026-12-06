@@ -84,7 +84,7 @@ const (
 	pgup      = "pgup"
 	quit      = "q"
 	right     = "right"
-	shift     = "shift"
+	shiftTab  = "shift+tab"
 	tab       = "tab"
 
 	defaultWidth      = 80
@@ -157,6 +157,7 @@ type backupDoneMsg struct {
 }
 
 type updateDoneMsg struct {
+	opID     uint64
 	count    int
 	archives bool
 	err      error
@@ -288,6 +289,7 @@ type inspectState struct {
 	inspecting  bool
 	opStart     time.Time
 	opProgress  *atomic.Int64
+	opID        uint64
 }
 
 // Model holds the state for the interactive dupers TUI, implementing
@@ -469,6 +471,12 @@ func (m *Model) viewHeader(b *strings.Builder) {
 	b.WriteString("\n")
 }
 
+func (m *Model) clearMessages() {
+	m.errMsg = ""
+	m.warnMsg = ""
+	m.statusMsg = ""
+}
+
 func (m *Model) viewStatus(b *strings.Builder) {
 	switch {
 	case m.errMsg != "":
@@ -549,7 +557,7 @@ func (m *Model) handleBackupDone(msg backupDoneMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleDupeScanDone(msg dupeComplete) (tea.Model, tea.Cmd) {
-	if !m.dupeScanning {
+	if !m.dupeScanning || msg.opID != m.opID {
 		return m, nil
 	}
 	m.dupeScanning = false
@@ -588,7 +596,7 @@ func (m *Model) handleDupeScanDone(msg dupeComplete) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) handleUpdateDone(msg updateDoneMsg) (tea.Model, tea.Cmd) {
-	if !m.updating {
+	if !m.updating || msg.opID != m.opID {
 		return m, nil
 	}
 	m.updating = false
@@ -720,7 +728,7 @@ func (m *Model) handleGlobalKey(key string) (tea.Model, tea.Cmd, bool) {
 	case tab:
 		um, cmd := m.switchTab((m.display + 1) % numTabs)
 		return um, cmd, true
-	case shift + tab:
+	case shiftTab:
 		um, cmd := m.switchTab((m.display + numTabs - 1) % numTabs)
 		return um, cmd, true
 	default:
@@ -861,12 +869,10 @@ func (m *Model) handleBucketAction(key string) (tea.Model, tea.Cmd) {
 		m.toggleBucket()
 	case "d", "delete":
 		m.okDelete = true
-		m.errMsg = ""
-		m.statusMsg = ""
+		m.clearMessages()
 	case "c":
 		m.okClean = true
-		m.errMsg = ""
-		m.statusMsg = ""
+		m.clearMessages()
 	case "m":
 		m.moveBucket(m.buckets[m.bucketCursor].name)
 	case "u", "U":
@@ -904,8 +910,7 @@ func (m *Model) openSelectedBuckets() {
 
 func (m *Model) startBackup() tea.Cmd {
 	m.backingUp = true
-	m.errMsg = ""
-	m.statusMsg = ""
+	m.clearMessages()
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		dest, written, err := database.Backup()
 		return backupDoneMsg{path: dest, written: written, err: err}
@@ -920,13 +925,16 @@ func (m *Model) startBucketUpdate(archives bool) tea.Cmd {
 	m.updatingArchive = archives
 	m.opStart = time.Now()
 	m.opProgress = new(atomic.Int64)
-	m.errMsg = ""
-	m.statusMsg = ""
+	m.opID++
+	opID := m.opID
+	m.clearMessages()
 	db := m.db
 	progress := m.opProgress
 	return tea.Batch(m.spinner.Tick, func() tea.Msg {
 		defer cancel()
-		return runBucketUpdates(ctx, db, pending, archives, progress)
+		msg := runBucketUpdates(ctx, db, pending, archives, progress)
+		msg.opID = opID
+		return msg
 	})
 }
 
@@ -1017,8 +1025,7 @@ func (m *Model) doClean(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "y", "Y":
 		m.okClean = false
 		m.cleaning = true
-		m.errMsg = ""
-		m.statusMsg = ""
+		m.clearMessages()
 		db := m.db
 		return m, tea.Batch(m.spinner.Tick, func() tea.Msg {
 			return cleanDoneMsg{err: database.Clean(db, true, false)}
@@ -1075,6 +1082,12 @@ func (m *Model) loadBuckets() error {
 		missing := statErr != nil || info == nil || !info.IsDir()
 		m.buckets = append(m.buckets, bucketInfo{name: name, count: n, missing: missing})
 		m.totalItems += n
+	}
+	if m.bucketCursor >= len(m.buckets) {
+		m.bucketCursor = max(0, len(m.buckets)-1)
+	}
+	if m.bucketOffset > m.bucketCursor {
+		m.bucketOffset = m.bucketCursor
 	}
 	return nil
 }
@@ -1229,9 +1242,15 @@ func (m *Model) listHeight() int {
 }
 
 func truncate(s string, maxWidth int) string {
+	if maxWidth <= 0 {
+		return ""
+	}
 	r := []rune(s)
-	if maxWidth <= 1 || len(r) <= maxWidth {
+	if len(r) <= maxWidth {
 		return s
+	}
+	if maxWidth == 1 {
+		return "…"
 	}
 	return "…" + string(r[len(r)-(maxWidth-1):])
 }
@@ -1413,6 +1432,7 @@ func (m *Model) renderBucketItemRows(b *strings.Builder, maxRow int, single bool
 		}
 		p := truncate(display, maxRow-sumPad)
 		if i == m.itemCursor {
+			// the swapped values for the active item is an intentional design choice
 			fmt.Fprintf(b, "%s %s  %s\n",
 				m.styles.selected.Render(cursor), m.styles.selected.Render(p), m.styles.subtle.Render(it.shortSum))
 			continue
@@ -1623,7 +1643,7 @@ func (m *Model) toggleStatsOption() {
 		return
 	}
 	m.settings = next
-	m.errMsg = ""
+	m.clearMessages()
 	m.statusMsg = status
 }
 

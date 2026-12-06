@@ -249,6 +249,9 @@ func markExact(s, substr string) string {
 }
 
 func markInsensitive(s, substr string) string {
+	if substr == "" {
+		return s
+	}
 	re := regexp.MustCompile("(?i)(" + regexp.QuoteMeta(substr) + ")")
 	return re.ReplaceAllString(s, color.Info.Sprint("$1"))
 }

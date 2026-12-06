@@ -39,6 +39,34 @@ func TestChkWinDir(t *testing.T) {
 	}
 }
 
+func TestWindowsChkPaths(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		wantErr bool
+	}{
+		{"simple drive path", `C:\Users\Ben\Downloads`, false},
+		{"unquoted spaces", `C:\Users\Ben\My Documents`, false},
+		{"unquoted trailing slash", `D:\Backups\Photos\`, false},
+		{"quoted path", `"C:\Users\Ben\My Documents"`, false},
+		{"quoted drive", `"E:"`, false},
+		{"forward slashes", `C:/Users/Ben/Downloads`, false},
+		{"unc path", `\\server\share\folder`, false},
+		{"drive root backslash", `C:\`, true},
+		{"escaped trailing quote", `C:\Users\Ben"`, true},
+		{"quoted trailing backslash", `"C:\Users\Ben\"`, true},
+		{"quoted spaces trailing backslash", `"D:\My Files\"`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := cmd.WindowsChk(tt.path)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("WindowsChk(%q) err = %v, wantErr %v", tt.path, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestDefine(t *testing.T) {
 	defer func() {
 		if err := recover(); err != nil {

@@ -54,6 +54,7 @@ var (
 	ErrPathExist     = errors.New("path exists in the database bucket")
 	ErrPathNoFound   = errors.New("path does not exist")
 	ErrPathTraversal = errors.New("path traversal attempt detected")
+	ErrSkipFile      = errors.New("skip file")
 )
 
 func ignore(err error) {
@@ -147,6 +148,9 @@ func (c *Config) Checksum(db *bolt.DB, name, bucket string) error {
 	if err = db.Update(func(tx *bolt.Tx) error {
 		// directory bucket
 		b1 := tx.Bucket([]byte(bucket))
+		if b1 == nil {
+			return bberr.ErrBucketNotFound
+		}
 		return b1.Put([]byte(name), sum[:])
 	}); err != nil {
 		return err
@@ -538,21 +542,20 @@ func PrintWalk(lookup bool, c *Config) string {
 // A true file value will skip OS specific system files.
 // A true regular value will skip all non-files such as symlinks.
 func SkipFS(dir, file, regular bool, d fs.DirEntry) error {
-	if dir && d.IsDir() {
-		// skip directories
-		return filepath.SkipDir
+	if d.IsDir() {
+		if dir {
+			// skip directories
+			return filepath.SkipDir
+		}
+		return SkipDirectory(d.Name())
 	}
 	if file && SkipFile(d.Name()) {
 		// skip specific system files
-		return filepath.SkipDir
+		return ErrSkipFile
 	}
 	if regular && !d.Type().IsRegular() {
 		// skip all non-files such as symlinks
-		return filepath.SkipDir
-	}
-	// SkipDirs should only apply to directories, not files
-	if d.IsDir() {
-		return SkipDirectory(d.Name())
+		return ErrSkipFile
 	}
 	return nil
 }
@@ -650,7 +653,12 @@ func (c *Config) WalkArchiverContext(ctx context.Context, db *bolt.DB, bucket pa
 			return nil
 		}
 		if err := SkipFS(false, true, true, d); err != nil {
-			ignore(err)
+			if errors.Is(err, filepath.SkipDir) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
 			return nil
 		}
 		if c.Progress != nil {
@@ -843,13 +851,6 @@ func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []s
 		if ctx != nil && ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if c.Debug {
-			s := "walk file"
-			if d.IsDir() {
-				s = "walk subdirectory"
-			}
-			c.Debugger(fmt.Sprintf("%s: %s", s, path))
-		}
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
 				return nil
@@ -857,11 +858,24 @@ func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []s
 			c.Debugger(errRead + err.Error())
 			return err
 		}
+		if c.Debug {
+			s := "walk file"
+			if d != nil && d.IsDir() {
+				s = "walk subdirectory"
+			}
+			c.Debugger(fmt.Sprintf("%s: %s", s, path))
+		}
 		if path == root || skipSelf(path, skip...) {
 			return c.walkDebug(" -skip self", nil)
 		}
 		if err := SkipFS(false, true, true, d); err != nil {
-			return c.walkDebug(" -skip directory or system file", err)
+			if errors.Is(err, ErrSkipFile) {
+				return c.walkDebug(" -skip system or non-regular file", nil)
+			}
+			return c.walkDebug(" -skip directory", err)
+		}
+		if d.IsDir() {
+			return nil
 		}
 		c.Files++
 		if c.Progress != nil {
@@ -942,10 +956,11 @@ func (c *Config) init(db *bolt.DB) error {
 		}
 		c.Buckets[i] = parse.Bucket(abs)
 	}
-	if c.Compare == nil {
+	needCompare := c.Compare == nil
+	if needCompare {
 		c.Compare = make(parse.Checksums)
 	}
-	if !c.Test && c.Compare == nil {
+	if !c.Test && needCompare {
 		for i, b := range c.Buckets {
 			_, err := c.SetCompares(db, b)
 			if err != nil {
@@ -1038,7 +1053,7 @@ func (c *Config) readArchive(ctx context.Context, db *bolt.DB, bucket parse.Buck
 	c.Debugger(fmt.Sprintf("walkCompare #%d", c.Files))
 	if errD := c.walkCompare(db, string(bucket), path); errD != nil {
 		if !errors.Is(errD, ErrPathExist) {
-			printer.ErrFatal(errD)
+			return errD
 		}
 	}
 	// archive reader

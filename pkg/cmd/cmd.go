@@ -194,9 +194,11 @@ func (f *Flags) aliases() {
 	}
 }
 
-// Only validate if this looks like a Windows path (starts with drive letter).
+// Only validate if this looks like a Windows path (starts with a drive letter).
+// Strip a leading quote so quoted paths like "C:\Users\" are still checked.
 func winpath(name string) bool {
-	return len(name) < 2 || name[1] != ':' || (name[0] < 'A' || name[0] > 'Z') && (name[0] < 'a' || name[0] > 'z')
+	s := strings.TrimPrefix(name, `"`)
+	return len(s) < 2 || s[1] != ':' || (s[0] < 'A' || s[0] > 'Z') && (s[0] < 'a' || s[0] > 'z')
 }
 
 // WindowsChk checks the named directory for invalid, escaped nuoted paths when using Windows cmd.exe.

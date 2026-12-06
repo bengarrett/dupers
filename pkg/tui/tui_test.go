@@ -8,6 +8,7 @@ import (
 
 	"github.com/bengarrett/dupers/internal/mock"
 	"github.com/bengarrett/dupers/pkg/config"
+	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/bengarrett/dupers/pkg/tui"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nalgeon/be"
@@ -172,4 +173,28 @@ func TestStatsConfigToggle(t *testing.T) {
 	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	be.Equal(t, config.Load().FastDupe, false)
 	be.True(t, strings.Contains(updated.View(), "refresh buckets before comparing"))
+}
+
+func TestBucketCursorClamp(t *testing.T) {
+	db, _ := mock.Database(t)
+	defer db.Close()
+
+	m, err := tui.New(db, true)
+	be.Err(t, err, nil)
+
+	// Move cursor to the second bucket (index 1).
+	updated, _ := m.Update(tea.KeyMsg{Type: tea.KeyDown})
+
+	// Remove the second bucket from the DB, then trigger an update that reloads buckets.
+	all, err := database.All(db)
+	be.Err(t, err, nil)
+	be.True(t, len(all) == 2)
+	be.Err(t, database.Remove(db, all[1]), nil)
+
+	// Start update ('u') and immediately cancel ('esc'), which calls loadBuckets() without clamping.
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'u'}})
+	updated, _ = updated.Update(tea.KeyMsg{Type: tea.KeyEsc})
+
+	// Rendering should not panic with an out-of-range bucketCursor.
+	be.True(t, updated.View() != "")
 }

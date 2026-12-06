@@ -318,23 +318,25 @@ func Compact(db *bolt.DB, debug bool) (err error) { //nolint:funlen
 		}
 	}()
 
-	// make a temporary database
-	f, err := os.CreateTemp(os.TempDir(), "dupers-*.db")
+	// make a temporary database in the same directory so os.Rename is atomic
+	path := db.Path()
+	f, err := os.CreateTemp(filepath.Dir(path), "dupers-*.db")
 	if err != nil {
 		return err
 	}
+	tmpPath := f.Name()
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("temporary database: %w", ErrClose)
+	}
 	defer func() {
-		// ensure temporary db gets closed and removed
-		if cErr := f.Close(); cErr != nil {
-			err = errors.Join(err, fmt.Errorf("temporary database: %w", ErrClose))
-		}
-		_ = os.Remove(f.Name())
+		_ = os.Remove(tmpPath)
 	}()
 
 	// open target database
-	target, err := bolt.Open(f.Name(), PrivateFile, write())
+	target, err := bolt.Open(tmpPath, PrivateFile, write())
 	if err != nil {
-		return fmt.Errorf("%w: open %s", err, f.Name())
+		return fmt.Errorf("%w: open %s", err, tmpPath)
 	}
 	defer func() {
 		// ensure target DB is always closed
@@ -343,20 +345,20 @@ func Compact(db *bolt.DB, debug bool) (err error) { //nolint:funlen
 		}
 	}()
 
-	printer.Debug(debug, "opened replacement database: "+f.Name())
+	printer.Debug(debug, "opened replacement database: "+tmpPath)
 
 	// compress and copy the results to the temporary database
 	printer.Debug(debug, "compress and copy databases")
 	if err := bolt.Compact(target, db, 0); err != nil {
-		return fmt.Errorf("%w: compact %s", err, f.Name())
+		return fmt.Errorf("%w: compact %s", err, tmpPath)
 	}
 
 	if debug {
-		statSrc, err := os.Stat(db.Path())
+		statSrc, err := os.Stat(path)
 		if err != nil {
 			return err
 		}
-		statDst, err := os.Stat(f.Name())
+		statDst, err := os.Stat(tmpPath)
 		if err != nil {
 			return err
 		}
@@ -366,19 +368,18 @@ func Compact(db *bolt.DB, debug bool) (err error) { //nolint:funlen
 		printer.Debug(debug, s2)
 	}
 
-	path := db.Path()
 	if err := target.Close(); err != nil {
 		return fmt.Errorf("target database: %w", ErrClose)
 	}
 	if err := db.Close(); err != nil {
 		return fmt.Errorf("compact database: %w", ErrClose)
 	}
-	i, err := CopyFile(f.Name(), path)
-	if err != nil {
+	// swap the compacted file into place atomically so a crash or full disk
+	// mid-copy cannot leave the live database truncated or half-written.
+	if err := os.Rename(tmpPath, path); err != nil {
 		return err
 	}
-	s := fmt.Sprintf("copied %d bytes to: %s", i, path)
-	printer.Debug(debug, s)
+	printer.Debug(debug, "replaced database: "+path)
 	return nil
 }
 
@@ -421,7 +422,7 @@ func compare(db *bolt.DB, ignoreCase, pathBase bool, term []byte, buckets ...str
 	for _, bucket := range checked {
 		abs, err := AbsB(bucket)
 		if err != nil {
-			printer.StderrCR(err)
+			return nil, err
 		}
 		err = db.View(func(tx *bolt.Tx) error {
 			b := tx.Bucket(abs)
@@ -554,9 +555,13 @@ func Info(db *bolt.DB) (string, error) {
 	if db == nil {
 		return "", bberr.ErrDatabaseNotOpen
 	}
-	path, err := DB()
-	if err != nil {
-		return "", err
+	path := db.Path()
+	if path == "" {
+		var err error
+		path, err = DB()
+		if err != nil {
+			return "", err
+		}
 	}
 	var b bytes.Buffer
 	w := new(tabwriter.Writer)
@@ -693,8 +698,10 @@ func List(db *bolt.DB, bucket string) (Lists, error) {
 		if b == nil {
 			return bberr.ErrBucketNotFound
 		}
-		h := [32]byte{}
 		err := b.ForEach(func(k, v []byte) error {
+			// make a new zeroed array per entry, so empty or corrpt values
+			// never inherit the leftover bytes from the previous hashes.
+			var h [32]byte
 			copy(h[:], v)
 			lists[Filepath(k)] = h
 			return nil

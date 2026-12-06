@@ -215,6 +215,9 @@ func Rename(name string, assumeYes bool) string {
 
 // Stats checks the validity of the named bucket and prompts for user confirmation on errors.
 func Stats(name string, assumeYes bool) bool {
+	if name == "" {
+		return false
+	}
 	for {
 		printl(os.Stdout)
 		if name = Stat(name, assumeYes, false); name != "" {
@@ -257,7 +260,7 @@ func Stat(name string, assumeYes, test bool) string {
 		err = ErrBucketNotDir
 	}
 	if err != nil {
-		printer.StderrCR(ErrBucketNotDir)
+		printer.StderrCR(err)
 		printName()
 		printl(w, "You cannot use this path as a bucket, please choose an absolute directory path.")
 		if !test {

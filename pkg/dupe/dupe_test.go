@@ -16,6 +16,7 @@ import (
 	"github.com/bengarrett/dupers/pkg/dupe/parse"
 	"github.com/gookit/color"
 	"github.com/nalgeon/be"
+	bolt "go.etcd.io/bbolt"
 )
 
 func TestConfig_Print(t *testing.T) {
@@ -280,4 +281,116 @@ func TestSkipFile(t *testing.T) {
 		b := dupe.SkipFile(name)
 		be.True(t, b)
 	}
+}
+
+func TestWalkDirSubdir(t *testing.T) {
+	root := t.TempDir()
+	r, err := os.OpenRoot(root)
+	be.Err(t, err, nil)
+	defer r.Close()
+
+	be.Err(t, r.WriteFile(".DS_Store", []byte("junk"), mock.PrivateFile), nil)
+	be.Err(t, r.WriteFile("zfile.txt", []byte("root file"), mock.PrivateFile), nil)
+	be.Err(t, r.Mkdir("subdir", mock.PrivateDir), nil)
+	be.Err(t, r.WriteFile(filepath.Join("subdir", "nested.txt"), []byte("nested file"), mock.PrivateFile), nil)
+	be.Err(t, r.Mkdir(".git", mock.PrivateDir), nil)
+	be.Err(t, r.WriteFile(filepath.Join(".git", "ignored.txt"), []byte("git file"), mock.PrivateFile), nil)
+
+	dbPath := filepath.Join(t.TempDir(), "test.db")
+	db, err := bolt.Open(dbPath, mock.PrivateFile, nil)
+	be.Err(t, err, nil)
+	defer db.Close()
+
+	cfg := dupe.Config{Quiet: true}
+	err = cfg.WalkDir(db, parse.Bucket(root))
+	be.Err(t, err, nil)
+
+	items, err := database.List(db, root)
+	be.Err(t, err, nil)
+
+	_, hasRootFile := items[database.Filepath(filepath.Join(root, "zfile.txt"))]
+	_, hasNested := items[database.Filepath(filepath.Join(root, "subdir", "nested.txt"))]
+	_, hasDSStore := items[database.Filepath(filepath.Join(root, ".DS_Store"))]
+	_, hasGitFile := items[database.Filepath(filepath.Join(root, ".git", "ignored.txt"))]
+
+	be.True(t, hasRootFile)
+	be.True(t, hasNested)
+	be.Equal(t, hasDSStore, false)
+	be.Equal(t, hasGitFile, false)
+}
+
+func TestStatSource(t *testing.T) {
+	srcDir := t.TempDir()
+	srcRoot, err := os.OpenRoot(srcDir)
+	be.Err(t, err, nil)
+	defer srcRoot.Close()
+	be.Err(t, srcRoot.WriteFile("a.txt", []byte("one"), mock.PrivateFile), nil)
+
+	bucketDir := t.TempDir()
+	bucketRoot, err := os.OpenRoot(bucketDir)
+	be.Err(t, err, nil)
+	defer bucketRoot.Close()
+	be.Err(t, bucketRoot.WriteFile("b.txt", []byte("two"), mock.PrivateFile), nil)
+	be.Err(t, bucketRoot.WriteFile("c.txt", []byte("three"), mock.PrivateFile), nil)
+
+	cfg := dupe.Config{
+		Sources: []string{srcDir},
+		Buckets: []parse.Bucket{parse.Bucket(bucketDir)},
+	}
+	isDir, files, versus, err := cfg.StatSource()
+	be.Err(t, err, nil)
+	be.True(t, isDir)
+	be.Equal(t, files, 1)
+	be.Equal(t, versus, 2)
+}
+
+func TestChecksumMissingBucket(t *testing.T) {
+	dir := t.TempDir()
+	r, err := os.OpenRoot(dir)
+	be.Err(t, err, nil)
+	defer r.Close()
+	be.Err(t, r.WriteFile("a.txt", []byte("hello"), mock.PrivateFile), nil)
+
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "test.db"), mock.PrivateFile, nil)
+	be.Err(t, err, nil)
+	defer db.Close()
+
+	var cfg dupe.Config
+	err = cfg.Checksum(db, filepath.Join(dir, "a.txt"), "missing-bucket")
+	be.Err(t, err)
+}
+
+func TestWalkDirDebugErr(t *testing.T) {
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "test.db"), mock.PrivateFile, nil)
+	be.Err(t, err, nil)
+	defer db.Close()
+
+	cfg := dupe.Config{Debug: true, Quiet: true}
+	err = cfg.WalkDir(db, parse.Bucket(filepath.Join(t.TempDir(), "missing")))
+	be.Err(t, err)
+}
+
+func TestWalkDirsInitCompares(t *testing.T) {
+	bucketDir := t.TempDir()
+	r, err := os.OpenRoot(bucketDir)
+	be.Err(t, err, nil)
+	defer r.Close()
+	be.Err(t, r.WriteFile("existing.txt", []byte("already indexed"), mock.PrivateFile), nil)
+
+	db, err := bolt.Open(filepath.Join(t.TempDir(), "test.db"), mock.PrivateFile, nil)
+	be.Err(t, err, nil)
+	defer db.Close()
+
+	// Seed the database bucket first.
+	seed := dupe.Config{Quiet: true}
+	be.Err(t, seed.WalkDir(db, parse.Bucket(bucketDir)), nil)
+
+	// Walking a second empty bucket with bucketDir in cfg.Buckets should populate Compare from bucketDir.
+	emptyBucket := t.TempDir()
+	cfg := dupe.Config{
+		Quiet:   true,
+		Buckets: []parse.Bucket{parse.Bucket(bucketDir)},
+	}
+	be.Err(t, cfg.WalkDir(db, parse.Bucket(emptyBucket)), nil)
+	be.Equal(t, len(cfg.Compare), 1)
 }
