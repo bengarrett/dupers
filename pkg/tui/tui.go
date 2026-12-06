@@ -452,15 +452,20 @@ func (m *Model) viewHeader(b *strings.Builder) {
 			lipgloss.NormalBorder(), sides...).BorderForeground(colorAccent).Padding(pads...)
 	}
 	summary := summaryStyle.Render(summaryText)
-	headerRow := lipgloss.JoinHorizontal(
+	tabs := lipgloss.JoinHorizontal(
 		lipgloss.Bottom,
 		m.styles.title.Render("dupers"),
 		m.tab(tabBuckets),
 		m.tab(tabDupe),
 		m.tab(tabSearch),
 		m.tab(tabStats),
-		summary,
 	)
+	headerRow := lipgloss.JoinHorizontal(lipgloss.Bottom, tabs, summary)
+	// Drop the summary when the header would overflow the terminal width,
+	// since wrapped header lines cause a double-header glitch in Windows Terminal.
+	if m.width > 0 && lipgloss.Width(headerRow) > m.width {
+		headerRow = tabs
+	}
 	if rem := m.width - lipgloss.Width(headerRow); rem > 0 {
 		gap := lipgloss.NewStyle().Border(
 			lipgloss.NormalBorder(), sides...).BorderForeground(
