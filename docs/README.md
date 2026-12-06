@@ -11,53 +11,38 @@ Dupers is the blazing-fast file duplicate checker and filename search tool.
 - Automated database maintenance with optional user tools
 - Cross-platform support (Windows, macOS, Linux)
 - Import/export database stores as [CSV](https://en.wikipedia.org/wiki/Comma-separated_values) for sharing
+- Optional, interactive terminal UI
 
 ## Downloads
 
-### Portable Binaries • [Windows](https://github.com/bengarrett/dupers/releases/latest/download/dupers_windows.zip) • [Linux](https://github.com/bengarrett/dupers/releases/latest/download/dupers_linux.gz) • [macOS](https://github.com/bengarrett/dupers/releases/latest/download/dupers_apple_silicon.gz) •
+Dupers is a standalone portable app with no installation required.
 
-Dupers is available as standalone portable binaries with no installation required.
+### [Get the latest releases](https://github.com/bengarrett/dupers/releases/latest/)
 
-Before use, macOS users will need to delete the 'quarantine' extended attribute that is applied to all
-program downloads that are not notarized by Apple.
-
-```sh
-$ xattr -d com.apple.quarantine dupers
-```
-
-#### Homebrew
-
-macOS and Linux users can install via Homebrew:
-
-```bash
-brew tap bengarrett/dupers https://github.com/bengarrett/dupers
-brew install bengarrett/dupers/dupers
-```
-
-Update to the latest version with:
-
-```bash
-brew upgrade bengarrett/dupers/dupers
-```
-
-### Linux Packages • [deb](https://github.com/bengarrett/dupers/releases/latest/download/dupers.deb) • [rpm](https://github.com/bengarrett/dupers/releases/latest/download/dupers.rpm) • [zst](https://github.com/bengarrett/dupers/releases/latest/download/dupers.pkg.tar.zst) • [apk](https://github.com/bengarrett/dupers/releases/latest/download/dupers.apk) •
-
-```sh
-# debian/ubuntu
-dpkg -i dupers.deb
-# redhat/fedora
-rpm -i dupers.rpm
-# arch
-pacman -U dupers.pkg.tar.zst
-# alpine
-apk add dupers.apk
-```
+#### Including for • [Windows](https://github.com/bengarrett/dupers/releases/latest/download/dupers_windows.zip) • [Linux](https://github.com/bengarrett/dupers/releases/latest/download/dupers_linux.gz) • [macOS](https://github.com/bengarrett/dupers/releases/latest/download/dupers_apple_silicon.gz) •
 
 ## Quick Start
 
+Launch the interactive terminal UI:
+
+```sh
+dupers tui
+```
+
+Switch views with `F1`-`F4` (or `Tab` / `Shift+Tab`):
+
+1. **Buckets (`F1`)**: Press `a` to add and index your main folders.
+2. **Dupe (`F2`)**: Browse to a file or folder and scan it for duplicates against your index, then optionally delete it.
+3. **Search (`F3`)**: Instantly search indexed filenames and paths.
+4. **Stats (`F4`)**: View the database statistics and adjust some settings.
+
+![dupers terminal user interface example](tui-1.png)
+
+## Using the CLI
+
 Get started with dupers in just a few commands:
 
-**A note for Windows**, file and directory paths often use both letters with backslashes: `C:\Users\Name\Documents`
+**A note for Windows**: file and directory paths use drive letters with backslashes, e.g. `C:\Users\Name\Documents`.
 
 ```sh
 # Add your main directories to the database (buckets)
@@ -73,6 +58,9 @@ dupers search "project"
 
 # View database information
 dupers database
+
+# Launch the interactive terminal UI
+dupers tui
 ```
 
 ## Example usage
@@ -173,11 +161,11 @@ dupers dupe C:\Users\Me\Downloads D:\textfiles
 
 #### Multiple identical files
 
-Both the `dupe` and `search` commands **only show the first matching file**. Dupers uses the SHA-256 file checksums as unique keys, and each key value holds a single location path.
+The `dupe` command **only shows the first matching file** for a given checksum, since each SHA-256 hash is mapped to a single location path during comparison.
 
 #### Command Prompt directories
 
-The legacy Windows Command Prompt (`cmd.exe`) cannot use trailing backslashes with quoted directories. Windows Terminal does not suffer this issue.
+The legacy Windows Command Prompt (`cmd.exe`) and Windows PowerShell 5.1 cannot use trailing backslashes with quoted directories. PowerShell 7+ does not suffer this issue.
 
 ##### ✔️ Good
 
@@ -207,11 +195,11 @@ sfc /scannow
 
 ## Build
 
-[Go](https://golang.org/doc/install) supports dozens of architectures and operating systems, allowing dupers to [be built for most platforms](https://golang.org/doc/install/source#environment).
+[Go](https://go.dev/doc/install) supports dozens of architectures and operating systems, allowing dupers to [be built for most platforms](https://go.dev/doc/install/source#environment).
 
 ```sh
 # clone this repo
-git clone git@github.com:bengarrett/dupers.git
+git clone https://github.com/bengarrett/dupers.git
 
 # access the repo
 cd dupers

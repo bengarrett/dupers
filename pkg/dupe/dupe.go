@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/bengarrett/dupers/internal/printer"
@@ -53,6 +54,7 @@ var (
 	ErrPathExist     = errors.New("path exists in the database bucket")
 	ErrPathNoFound   = errors.New("path does not exist")
 	ErrPathTraversal = errors.New("path traversal attempt detected")
+	ErrSkipFile      = errors.New("skip file")
 )
 
 func ignore(err error) {
@@ -71,10 +73,11 @@ func printf(w io.Writer, format string, a ...any) {
 type Config struct {
 	parse.Scanner
 
-	Debug bool // Debug spams technobabble to stdout.
-	Quiet bool // Quiet the feedback sent to stdout.
-	Yes   bool // Yes is assumed for all user questions and prompts.
-	Test  bool // Test toggles the internal unit test mode.
+	Progress *atomic.Int64 // Optional counter incremented for each file processed.
+	Debug    bool          // Debug spams technobabble to stdout.
+	Quiet    bool          // Quiet the feedback sent to stdout.
+	Yes      bool          // Yes is assumed for all user questions and prompts.
+	Test     bool          // Test toggles the internal unit test mode.
 }
 
 // Debugger prints the string to stdout whenever Config.Debug is true.
@@ -145,6 +148,9 @@ func (c *Config) Checksum(db *bolt.DB, name, bucket string) error {
 	if err = db.Update(func(tx *bolt.Tx) error {
 		// directory bucket
 		b1 := tx.Bucket([]byte(bucket))
+		if b1 == nil {
+			return bberr.ErrBucketNotFound
+		}
 		return b1.Put([]byte(name), sum[:])
 	}); err != nil {
 		return err
@@ -427,6 +433,12 @@ func (c *Config) WalkDirs(db *bolt.DB) error {
 
 // WalkDir walks the named bucket directory for any new files to add their checksums to the database.
 func (c *Config) WalkDir(db *bolt.DB, bucket parse.Bucket) error {
+	return c.WalkDirContext(context.Background(), db, bucket)
+}
+
+// WalkDirContext walks the named bucket directory for any new files to add their checksums
+// to the database, stopping early if ctx is cancelled.
+func (c *Config) WalkDirContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
@@ -443,7 +455,7 @@ func (c *Config) WalkDir(db *bolt.DB, bucket parse.Bucket) error {
 		return err
 	}
 	// walk the root directory
-	return c.walkDir(db, root, skip)
+	return c.walkDir(ctx, db, root, skip)
 }
 
 // WalkSource walks the source directory or a file to collect the hashed content for a future comparison.
@@ -530,21 +542,20 @@ func PrintWalk(lookup bool, c *Config) string {
 // A true file value will skip OS specific system files.
 // A true regular value will skip all non-files such as symlinks.
 func SkipFS(dir, file, regular bool, d fs.DirEntry) error {
-	if dir && d.IsDir() {
-		// skip directories
-		return filepath.SkipDir
+	if d.IsDir() {
+		if dir {
+			// skip directories
+			return filepath.SkipDir
+		}
+		return SkipDirectory(d.Name())
 	}
 	if file && SkipFile(d.Name()) {
 		// skip specific system files
-		return filepath.SkipDir
+		return ErrSkipFile
 	}
 	if regular && !d.Type().IsRegular() {
 		// skip all non-files such as symlinks
-		return filepath.SkipDir
-	}
-	// SkipDirs should only apply to directories, not files
-	if d.IsDir() {
-		return SkipDirectory(d.Name())
+		return ErrSkipFile
 	}
 	return nil
 }
@@ -583,9 +594,20 @@ func SkipFile(name string) bool {
 	return strings.HasPrefix(name, macOSExtension)
 }
 
+// samePath reports whether two paths refer to the same location.
+// Windows paths are compared with EqualFold because bucket keys are lowercased while WalkDir preserves original casing.
+func samePath(a, b string) bool {
+	if runtime.GOOS == WinOS {
+		return strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+	}
+	return filepath.Clean(a) == filepath.Clean(b)
+}
+
 // skipSelf returns true if the path exists in skip.
 func skipSelf(path string, skip ...string) bool {
-	return slices.Contains(skip, path)
+	return slices.ContainsFunc(skip, func(s string) bool {
+		return samePath(s, path)
+	})
 }
 
 // Print the results of the database comparisons.
@@ -602,6 +624,12 @@ func Bucket(name string) parse.Bucket {
 // Any archived files supported by archiver will also have its content hashed.
 // Archives within archives are currently left unwalked.
 func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
+	return c.WalkArchiverContext(context.Background(), db, bucket)
+}
+
+// WalkArchiverContext walks the bucket directory saving the checksums of new files and
+// supported archive entries to the database, stopping early if ctx is cancelled.
+func (c *Config) WalkArchiverContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket) error {
 	if bucket == "" {
 		return ErrNoNamedBucket
 	}
@@ -621,6 +649,9 @@ func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
 	}
 	// walk the root directory of the bucket
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		c.Debugger("walk file: " + path)
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
@@ -632,12 +663,13 @@ func (c *Config) WalkArchiver(db *bolt.DB, bucket parse.Bucket) error {
 		if root == path || skipSelf(path, skip...) {
 			return nil
 		}
-		if err := SkipFS(false, true, true, d); err != nil {
-			ignore(err)
-			return nil
+		if skipEntry, sErr := skipWalkEntry(d); skipEntry {
+			return sErr
 		}
-		err = c.readArchive(db, parse.Bucket(root), path)
-		if err != nil {
+		if c.Progress != nil {
+			c.Progress.Add(1)
+		}
+		if err := c.readArchive(ctx, db, bucket, path); err != nil && !c.Quiet {
 			printer.StderrCR(err)
 		}
 		return nil
@@ -669,7 +701,9 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 		}
 		rc, err := f.Open()
 		if err != nil {
-			printer.Stderr(err)
+			if !c.Quiet {
+				printer.Stderr(err)
+			}
 			continue
 		}
 		cnt++
@@ -677,7 +711,9 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 		_, copyErr := io.CopyBuffer(h, rc, buf)
 		_ = rc.Close()
 		if copyErr != nil {
-			printer.Stderr(copyErr)
+			if !c.Quiet {
+				printer.Stderr(copyErr)
+			}
 			continue
 		}
 		var sum parse.Checksum
@@ -694,68 +730,76 @@ func (c *Config) Read7Zip(db *bolt.DB, bucket parse.Bucket, name string) error {
 
 // Read opens the named archive, hashes and saves the content to the bucket.
 func (c *Config) Read(db *bolt.DB, bucket parse.Bucket, name, mimeExt string) error {
+	return c.ReadContext(context.Background(), db, bucket, name, mimeExt)
+}
+
+// ReadContext opens the named archive, hashes and saves the content to the bucket,
+// using ctx for archive format identification and extraction cancellation.
+func (c *Config) ReadContext(ctx context.Context, db *bolt.DB, bucket parse.Bucket, name, mimeExt string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
 	c.Debugger("read archiver: " + name)
 	// catch any archiver panics such as opening unsupported ZIP compression formats
 	defer c.readRecover(name)
-	cnt, lookup := 0, name
+	lookup := name
 	if mimeExt != "" {
 		lookup = mimeExt
 	}
 
-	// Open the archive file
-	root := filepath.Dir(name)
-	r, err := os.OpenRoot(root)
+	r, err := os.OpenRoot(filepath.Dir(name))
 	if err != nil {
-		printer.StderrCR(err)
+		c.logErr(err)
 		return nil
 	}
-	defer func() {
-		_ = r.Close()
-	}()
+	defer func() { _ = r.Close() }()
+
 	file, err := r.Open(filepath.Base(name))
 	if err != nil {
-		printer.StderrCR(err)
+		c.logErr(err)
 		return nil
 	}
-	defer func() {
-		if err := file.Close(); err != nil {
-			printer.StderrCR(err)
-		}
-	}()
-	// Use the new archives API for format identification
-	ctx := context.Background()
+	defer func() { c.logErr(file.Close()) }()
+
 	format, reader, err := archives.Identify(ctx, lookup, file)
 	if err != nil {
-		printer.StderrCR(err)
+		c.logErr(err)
 		return nil
 	}
+	c.extractArchive(ctx, db, bucket, name, format, reader)
+	return nil
+}
 
-	// Check if the format supports extraction
+func (c *Config) logErr(err error) {
+	if err != nil && !c.Quiet {
+		printer.StderrCR(err)
+	}
+}
+
+func (c *Config) extractArchive(
+	ctx context.Context, db *bolt.DB, bucket parse.Bucket, name string, format archives.Format, reader io.Reader,
+) {
 	extractor, ok := format.(archives.Extractor)
 	if !ok {
-		color.Warn.Printf("Unsupported archive: '%s'\n", name)
-		return nil
+		if !c.Quiet {
+			color.Warn.Printf("Unsupported archive: '%s'\n", name)
+		}
+		return
 	}
-
-	// Extract and process files
-	err = extractor.Extract(ctx, reader, func(ctx context.Context, fileInfo archives.FileInfo) error {
+	cnt := 0
+	err := extractor.Extract(ctx, reader, func(_ context.Context, fileInfo archives.FileInfo) error {
 		if err := c.processArchiveFile(db, bucket, name, fileInfo); err != nil {
 			return err
 		}
 		cnt++
 		return nil
 	})
-	if err != nil {
+	if err != nil && !c.Quiet {
 		printer.Stderr(err)
 	}
-
 	if cnt > 0 {
 		c.Debugger(fmt.Sprintf("read %d items within the archive", cnt))
 	}
-	return nil
 }
 
 // processArchiveFile processes an individual file from an archive.
@@ -770,7 +814,7 @@ func (c *Config) processArchiveFile(db *bolt.DB, bucket parse.Bucket, name strin
 		return err
 	}
 	defer func() {
-		if err := file.Close(); err != nil {
+		if err := file.Close(); err != nil && !c.Quiet {
 			printer.StderrCR(err)
 		}
 	}()
@@ -786,7 +830,9 @@ func (c *Config) processArchiveFile(db *bolt.DB, bucket parse.Bucket, name strin
 	// Calculate checksum
 	buf, h := make([]byte, oneMb), sha256.New()
 	if _, err := io.CopyBuffer(h, file, buf); err != nil {
-		printer.Stderr(err)
+		if !c.Quiet {
+			printer.Stderr(err)
+		}
 		return nil
 	}
 
@@ -794,25 +840,42 @@ func (c *Config) processArchiveFile(db *bolt.DB, bucket parse.Bucket, name strin
 	copy(sum[:], h.Sum(nil))
 
 	// Update database
-	if err := c.update(db, bucket, fullPath, sum); err != nil {
+	if err := c.update(db, bucket, fullPath, sum); err != nil && !c.Quiet {
 		printer.Stderr(err)
 	}
 
 	return nil
 }
 
-func (c *Config) walkDir(db *bolt.DB, root string, skip []string) error {
+func (c *Config) debugWalkEntry(path string, d fs.DirEntry) {
+	if !c.Debug {
+		return
+	}
+	s := "walk file"
+	if d != nil && d.IsDir() {
+		s = "walk subdirectory"
+	}
+	c.Debugger(fmt.Sprintf("%s: %s", s, path))
+}
+
+func skipWalkEntry(d fs.DirEntry) (bool, error) {
+	if err := SkipFS(false, true, true, d); err != nil {
+		if errors.Is(err, ErrSkipFile) {
+			return true, nil
+		}
+		return true, err
+	}
+	return d.IsDir(), nil
+}
+
+func (c *Config) walkDir(ctx context.Context, db *bolt.DB, root string, skip []string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
 	c.Debugger("walk directory: " + root)
 	return filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if c.Debug {
-			s := "walk file"
-			if d.IsDir() {
-				s = "walk subdirectory"
-			}
-			c.Debugger(fmt.Sprintf("%s: %s", s, path))
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
 		}
 		if err != nil {
 			if errors.Is(err, fs.ErrPermission) {
@@ -821,13 +884,17 @@ func (c *Config) walkDir(db *bolt.DB, root string, skip []string) error {
 			c.Debugger(errRead + err.Error())
 			return err
 		}
+		c.debugWalkEntry(path, d)
 		if path == root || skipSelf(path, skip...) {
 			return c.walkDebug(" -skip self", nil)
 		}
-		if err := SkipFS(false, true, true, d); err != nil {
-			return c.walkDebug(" -skip directory or system file", err)
+		if skipEntry, sErr := skipWalkEntry(d); skipEntry {
+			return c.walkDebug(" -skip directory or system file", sErr)
 		}
 		c.Files++
+		if c.Progress != nil {
+			c.Progress.Add(1)
+		}
 		if err := c.walkCompare(db, root, path); err != nil {
 			if errors.Is(err, ErrPathExist) {
 				return nil
@@ -903,10 +970,11 @@ func (c *Config) init(db *bolt.DB) error {
 		}
 		c.Buckets[i] = parse.Bucket(abs)
 	}
-	if c.Compare == nil {
+	needCompare := c.Compare == nil
+	if needCompare {
 		c.Compare = make(parse.Checksums)
 	}
-	if !c.Test && c.Compare == nil {
+	if !c.Test && needCompare {
 		for i, b := range c.Buckets {
 			_, err := c.SetCompares(db, b)
 			if err != nil {
@@ -973,7 +1041,7 @@ func (c *Config) walkDebug(s string, err error) error {
 	return err
 }
 
-func (c *Config) readArchive(db *bolt.DB, bucket parse.Bucket, path string) error {
+func (c *Config) readArchive(ctx context.Context, db *bolt.DB, bucket parse.Bucket, path string) error {
 	if db == nil {
 		return bberr.ErrDatabaseNotOpen
 	}
@@ -999,7 +1067,7 @@ func (c *Config) readArchive(db *bolt.DB, bucket parse.Bucket, path string) erro
 	c.Debugger(fmt.Sprintf("walkCompare #%d", c.Files))
 	if errD := c.walkCompare(db, string(bucket), path); errD != nil {
 		if !errors.Is(errD, ErrPathExist) {
-			printer.ErrFatal(errD)
+			return errD
 		}
 	}
 	// archive reader
@@ -1010,7 +1078,7 @@ func (c *Config) readArchive(db *bolt.DB, bucket parse.Bucket, path string) erro
 	case archive.Ext7z:
 		return c.Read7Zip(db, bucket, path)
 	default:
-		return c.Read(db, bucket, path, mimeExt)
+		return c.ReadContext(ctx, db, bucket, path, mimeExt)
 	}
 }
 
@@ -1059,7 +1127,7 @@ func (c *Config) printer(w io.Writer, path string) error {
 	if l == "" {
 		return ErrNoMatch
 	}
-	if l == path {
+	if samePath(l, path) {
 		return ErrNoMatch
 	}
 	printl(w, Match(path, l))

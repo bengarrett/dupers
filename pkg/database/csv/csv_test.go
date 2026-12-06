@@ -90,12 +90,12 @@ func TestPathWindows(t *testing.T) {
 		want string
 	}{
 		{"empty", "", ""},
-		{"win drive", "C:", "C:"},
-		{"win drive tail", "C:\\", "C:"},
+		{"win drive", "C:", "C:\\"},
+		{"win drive tail", "C:\\", "C:\\"},
 		{"windows", "C:\\Users\\Ben\\Downloads\\", "C:\\Users\\Ben\\Downloads\\"},
 		{"linux", "/home/ben/Downloads", "C:\\home\\ben\\Downloads"},
 		{"linux tail", "/home/ben/Downloads/", "C:\\home\\ben\\Downloads\\"},
-		{"root", "/", "C:"},
+		{"root", "/", "C:\\"},
 		{"unc", unc, unc},
 	}
 	for _, tt := range tests {
@@ -126,4 +126,17 @@ func TestPathPosix(t *testing.T) {
 			be.Equal(t, got, tt.want)
 		})
 	}
+}
+
+func TestImportComma(t *testing.T) {
+	const sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+	bucket := t.TempDir()
+
+	_, name, err := csv.Import(sha+`,"sub/hello, world.txt"`, bucket)
+	be.Err(t, err, nil)
+	be.Equal(t, name, bucket+"/sub/hello, world.txt")
+
+	_, name, err = csv.Import(sha+`,"sub/say ""hi"".txt"`, bucket)
+	be.Err(t, err, nil)
+	be.Equal(t, name, bucket+`/sub/say "hi".txt`)
 }

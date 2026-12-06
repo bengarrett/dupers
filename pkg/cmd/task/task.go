@@ -50,6 +50,7 @@ const (
 	MV_       = "mv"
 	RM_       = "rm"
 	Search_   = "search"
+	TUI_      = "tui"
 	Up_       = "up"
 	UpPlus_   = "up+"
 	winOS     = "windows"
@@ -101,7 +102,7 @@ func Database(db *bolt.DB, c *dupe.Config, args ...string) error { //nolint:cycl
 	if _, err := database.Check(); err != nil {
 		return err
 	}
-	selection := args[0]
+	selection := strings.ToLower(args[0])
 	switch selection {
 	case Backup_:
 		return backupDB(quiet)
@@ -110,7 +111,7 @@ func Database(db *bolt.DB, c *dupe.Config, args ...string) error { //nolint:cycl
 	case DB_, Database_:
 		s, err := database.Info(db)
 		if err != nil {
-			printer.StderrCR(err)
+			return err
 		}
 		printl(os.Stdout, s)
 	case Export_:
@@ -167,19 +168,16 @@ func Dupe(db *bolt.DB, c *dupe.Config, f *cmd.Flags, args ...string) error {
 	const source = 1
 	const expected = source + 1
 	count := len(args)
-	switch {
-	case count == 1:
-		duplicate.Check(expected, args...)
-		return ErrToFewArgs
-	case count < expected:
-		if len(b) == 0 {
-			duplicate.Check(expected, args...)
-			return ErrEmptyDB
-		}
+	if count == 0 {
 		return ErrArgs
 	}
-	if len(args) < source {
-		return ErrArgs
+	if count < expected {
+		duplicate.Check(expected, args...)
+		return ErrToFewArgs
+	}
+	if count == expected && len(b) == 0 {
+		duplicate.Check(expected, args...)
+		return ErrEmptyDB
 	}
 	path := args[source]
 	if err := c.SetSource(path); err != nil {

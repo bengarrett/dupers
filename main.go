@@ -19,10 +19,13 @@ import (
 	"github.com/bengarrett/dupers/internal/printer"
 	"github.com/bengarrett/dupers/pkg/cmd"
 	"github.com/bengarrett/dupers/pkg/cmd/task"
+	"github.com/bengarrett/dupers/pkg/config"
 	"github.com/bengarrett/dupers/pkg/database"
 	"github.com/bengarrett/dupers/pkg/dupe"
+	"github.com/bengarrett/dupers/pkg/tui"
 	"github.com/carlmjohnson/versioninfo"
 	"github.com/gookit/color"
+	bolt "go.etcd.io/bbolt"
 )
 
 var ErrCmd = errors.New("command is unknown")
@@ -48,67 +51,61 @@ func printf(w io.Writer, format string, a ...any) {
 	_, _ = fmt.Fprintf(w, format, a...)
 }
 
-func tasks(selection string, c *dupe.Config, f cmd.Flags) (err error) { //nolint:nonamedreturns
-	const format = "database task error: %w"
+func withDB(open func() (*bolt.DB, error), fn func(*bolt.DB) error) error {
+	db, err := open()
+	if err != nil {
+		return err
+	}
+	runErr := fn(db)
+	if cErr := db.Close(); cErr != nil {
+		return errors.Join(runErr, fmt.Errorf("database task error: %w", cErr))
+	}
+	return runErr
+}
+
+func stripGlobalFlags(args []string) []string {
+	filtered := make([]string, 0, len(args))
+	for _, s := range args {
+		switch strings.ToLower(s) {
+		case "-d", "-debug", "--debug",
+			"-m", "-mono", "--mono",
+			"-q", "-quiet", "--quiet",
+			"-h", "-help", "--help",
+			"-y", "-yes", "--yes",
+			"-v", "-version", "--version":
+			continue
+		default:
+			filtered = append(filtered, s)
+		}
+	}
+	return filtered
+}
+
+func tasks(selection string, c *dupe.Config, f cmd.Flags, args ...string) error {
 	switch selection {
 	case task.Dupe_:
-		db, openErr := database.OpenWrite()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Dupe(db, c, &f, flag.Args()...)
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return task.Dupe(db, c, &f, args...)
+		})
 	case task.Search_:
-		db, openErr := database.OpenRead()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Search(db, &f, false, flag.Args()...)
-	case
-		task.Backup_,
-		task.Database_, task.DB_,
-		task.Export_,
-		task.LS_:
-		db, openErr := database.OpenRead()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Database(db, c, flag.Args()...)
-	case
-		task.Clean_,
-		task.Import_,
-		task.MV_,
-		task.RM_,
-		task.Up_,
-		task.UpPlus_:
-		db, openErr := database.OpenWrite()
-		if openErr != nil {
-			return openErr
-		}
-		defer func() {
-			if cErr := db.Close(); cErr != nil {
-				err = errors.Join(err, fmt.Errorf(format, cErr))
-			}
-		}()
-		return task.Database(db, c, flag.Args()...)
+		return withDB(database.OpenRead, func(db *bolt.DB) error {
+			return task.Search(db, &f, false, args...)
+		})
+	case task.TUI_:
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return tui.Run(db, !color.Enable, version)
+		})
+	case task.Backup_, task.Database_, task.DB_, task.Export_, task.LS_:
+		return withDB(database.OpenRead, func(db *bolt.DB) error {
+			return task.Database(db, c, args...)
+		})
+	case task.Clean_, task.Import_, task.MV_, task.RM_, task.Up_, task.UpPlus_:
+		return withDB(database.OpenWrite, func(db *bolt.DB) error {
+			return task.Database(db, c, args...)
+		})
 	default:
-		unknownExit(selection)
+		return fmt.Errorf("%w: %q", ErrCmd, selection)
 	}
-	return fmt.Errorf("%w: %q", ErrCmd, selection)
 }
 
 func main() {
@@ -122,7 +119,7 @@ func main() {
 	flg.Define()
 	alias.Define()
 	flag.Usage = func() {
-		task.Help()
+		_, _ = fmt.Fprint(os.Stderr, task.Help())
 	}
 	flag.Parse()
 
@@ -144,9 +141,16 @@ func main() {
 		printer.ErrFatal(err)
 	}
 
-	selection := strings.ToLower(flag.Args()[0])
+	selection := task.TUI_
+	args := stripGlobalFlags(flag.Args())
+	if len(args) > 0 {
+		selection = strings.ToLower(args[0])
+	}
 	cfg.Debugger("command selection: " + selection)
-	if err := tasks(selection, &cfg, flg); err != nil {
+	if err := tasks(selection, &cfg, flg, args...); err != nil {
+		if errors.Is(err, ErrCmd) {
+			unknownExit(selection)
+		}
 		if errors.Is(err, database.ErrNotFound) {
 			os.Exit(ok)
 		}
@@ -199,8 +203,11 @@ func taskHelpVer(a *cmd.Aliases, f *cmd.Flags) (string, error) {
 	if *a.Version || *f.Version {
 		return about(*f.Quiet), nil
 	}
-	// no commands or arguments, then always return help
+	// no commands or arguments: launch TUI if configured, otherwise show help
 	if noArgs {
+		if config.Load().DefaultTUI {
+			return "", nil
+		}
 		return task.Help(), nil
 	}
 	return "", nil

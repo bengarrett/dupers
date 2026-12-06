@@ -23,6 +23,7 @@ linters:
           - gocognit
           - goconst
           - lll
+          - exhaustruct_v5
         path: _test\.go
       - linters:
           - goconst

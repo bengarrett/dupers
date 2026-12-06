@@ -2,12 +2,14 @@
 
 //go:build go1.18
 
-package parse
+package parse_test
 
 import (
 	"bytes"
 	"os"
 	"testing"
+
+	"github.com/bengarrett/dupers/pkg/dupe/parse"
 )
 
 // createTempFile creates a temporary file with the given data for testing.
@@ -67,7 +69,7 @@ func FuzzChecksum(f *testing.F) {
 		}()
 
 		// This should not panic
-		sum, err := Read(filename)
+		sum, err := parse.Read(filename)
 		if err != nil {
 			// Some errors are expected (e.g., empty files)
 			// but we shouldn't panic
@@ -75,12 +77,12 @@ func FuzzChecksum(f *testing.F) {
 		}
 
 		// Verify the checksum is not zero (unless data is empty)
-		if len(data) > 0 && sum == (Checksum{}) {
+		if len(data) > 0 && sum == (parse.Checksum{}) {
 			t.Fatal("Checksum should not be zero for non-empty data")
 		}
 
 		// Verify deterministic output
-		sum2, err := Read(filename)
+		sum2, err := parse.Read(filename)
 		if err != nil {
 			t.Fatalf("Second read failed: %v", err)
 		}
