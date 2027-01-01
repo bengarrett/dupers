@@ -7,7 +7,7 @@ go 1.27.4
 
 require (
 	github.com/Defacto2/magicnumber v1.4.12
-	github.com/bodgit/sevenzip v1.6.5
+	github.com/bodgit/sevenzip v1.6.7
 	github.com/carlmjohnson/versioninfo v0.22.5
 	github.com/charmbracelet/bubbles v1.0.1
 	github.com/charmbracelet/bubbletea v1.3.11
@@ -18,8 +18,8 @@ require (
 	github.com/karrick/godirwalk v1.17.0
 	github.com/mholt/archives v0.1.5
 	github.com/nalgeon/be v0.3.0
-	go.etcd.io/bbolt v1.5.0
-	golang.org/x/text v0.44.0
+	go.etcd.io/bbolt v1.5.1
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -38,7 +38,7 @@ require (
 	github.com/dsnet/compress v0.0.2-0.20230904184137-39efe44ab707 // indirect
 	github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f // indirect
 	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
-	github.com/klauspost/compress v1.20.5 // indirect
+	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/klauspost/cpuid/v2 v2.4.2 // indirect
 	github.com/klauspost/pgzip v1.3.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
@@ -51,7 +51,7 @@ require (
 	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/nwaples/rardecode/v2 v2.4.6 // indirect
-	github.com/pierrec/lz4/v4 v4.1.35 // indirect
+	github.com/pierrec/lz4/v4 v4.2.0 // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/sorairolake/lzip-go v0.3.8 // indirect
 	github.com/spf13/afero v1.16.1 // indirect
@@ -62,10 +62,10 @@ require (
 	go.uber.org/nilaway v0.0.0-20261202182446-ebc0be1f5d12 // indirect
 	go4.org v0.0.0-20261028031214-ed6929a230fe // indirect
 	golang.org/x/exp/typeparams v0.0.0-20260908205506-85c1c2202aba // indirect
-	golang.org/x/mod v0.42.0 // indirect
+	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/tools v0.52.0 // indirect
+	golang.org/x/tools v0.53.0 // indirect
 )
 
 tool go.uber.org/nilaway/cmd/nilaway
